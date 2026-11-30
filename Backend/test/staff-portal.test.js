@@ -26,7 +26,7 @@ test("Staff Panel shares business records while protecting personal data and wri
   const system = createApp({ client, db, config, schedulerOptions: { intervalMs: 0 } }); await system.decorationsReady; await system.dataControlReady;
   const server = system.app.listen(0, "127.0.0.1"); await once(server, "listening");
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  let technicalCookie = "", staffCookie = "", secondCookie = "", account, secondAccount, employee, enquiry, voucher, voucherBody, invoice;
+  let technicalCookie = "", staffCookie = "", secondCookie = "", account, secondAccount, employee, enquiry, voucher, voucherBody, invoice, invoiceOptions;
   const password = "AssignedStaff12!";
   const request = (path, { auth = technicalCookie, method = "GET", body } = {}) => fetch(`${base}${path}`, { method, headers: { "Content-Type": "application/json", ...(auth ? { Cookie: auth } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   async function json(path, options) { const response = await request(path, options), data = response.status === 204 ? null : await response.json(); assert.ok(response.ok, `${path}: ${response.status} ${JSON.stringify(data)}`); return data; }
@@ -128,6 +128,7 @@ test("Staff Panel shares business records while protecting personal data and wri
       const hotel = (await json("/technical/hotels", { method: "POST", body: { name: "Portal hotel", address: "Delhi", starRating: "4-Star (Upscale / Deluxe)", amount: 1000 } })).hotel;
       const gst = (await json("/technical/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
       const office = (await json("/technical/office-addresses", { method: "POST", body: { name: "Delhi office", address: "12 Office Road, Delhi", phone: "+91 11 41715155" } })).address;
+      invoiceOptions = { gstId: gst._id, branchAddressId: office._id };
       const reservation = (await json("/staff/vouchers/invoice", { auth: staffCookie, method: "POST", body: { requestId: randomUUID() } })).invoice;
       voucherBody = { reservationId: reservation.reservationId, hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "MAP", guestName: "Portal Guest", voucherDate: indiaDate(), requirement: "Two rooms", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi airport", departureDate: "2026-12-03", departurePlace: "Delhi station", basePrice: "1000", status: "confirmed", createdBy: "spoofed-admin" };
       voucher = (await json("/staff/vouchers", { auth: staffCookie, method: "POST", body: voucherBody })).voucher; assert.equal(voucher.createdBy, staffActor(employee._id));
@@ -151,7 +152,7 @@ test("Staff Panel shares business records while protecting personal data and wri
       assert.equal((await json("/staff/vouchers/options", { auth: secondCookie })).usedHotels.length, 1);
     });
     await t.test("invoices are shared across panels and invoice alert subscriptions remain independent", async () => {
-      invoice = (await json("/technical/invoices", { method: "POST", body: { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Authorized Client", totalPerson: 2, perPersonAmount: "1500", recipientDetails: "Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" } })).invoice;
+      invoice = (await json("/technical/invoices", { method: "POST", body: { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Authorized Client", totalPerson: 2, totalAmount: "1500", ...invoiceOptions, recipientDetails: "Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" } })).invoice;
       assert.equal((await json(`/staff/invoices/${invoice._id}`, { auth: staffCookie })).invoice.canEdit, false);
       await json(`/technical/staff-accounts/${account._id}/invoices/${invoice._id}`, { method: "PATCH", body: { authorized: true } });
       assert.equal((await json("/staff/invoices", { auth: staffCookie })).total, 1); assert.equal((await json("/staff/invoices", { auth: secondCookie })).total, 1);

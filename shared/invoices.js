@@ -14,13 +14,12 @@ export const invoiceNotes = [
 export const invoiceToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 export const invoiceMoney = (amount) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 }).format(amount || 0);
 export const invoiceDateLabel = (value) => value ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`)) : "";
-// Money is calculated in integer paise on both sides of the API.
-export function calculateInvoice(totalPerson, perPersonAmount) {
-  if (!["string", "number"].includes(typeof totalPerson) || !["string", "number"].includes(typeof perPersonAmount)) return null;
-  const quantity = String(totalPerson), rate = String(perPersonAmount);
-  if (!/^[1-9]\d{0,5}$/.test(quantity) || !/^\d{1,8}(?:\.\d{1,2})?$/.test(rate)) return null;
-  const [whole, fraction = ""] = rate.split("."), ratePaise = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-  const totalPaise = Number(quantity) * ratePaise;
-  if (!ratePaise || !Number.isSafeInteger(totalPaise) || totalPaise > 999999999999) return null;
-  return { totalPerson: Number(quantity), perPersonAmount: ratePaise / 100, totalAmount: totalPaise / 100, totalPaise };
+// Monetary values are validated and represented in integer paise on both sides of the API.
+export function calculateInvoice(totalPerson, totalAmount) {
+  if (!["string", "number"].includes(typeof totalPerson) || !["string", "number"].includes(typeof totalAmount)) return null;
+  const quantity = String(totalPerson), amount = String(totalAmount);
+  if (!/^[1-9]\d{0,5}$/.test(quantity) || !/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)) return null;
+  const [whole, fraction = ""] = amount.split("."), totalPaise = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  if (!totalPaise || !Number.isSafeInteger(totalPaise) || totalPaise > 999999999999) return null;
+  return { totalPerson: Number(quantity), totalAmount: totalPaise / 100, totalPaise };
 }

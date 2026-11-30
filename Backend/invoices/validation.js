@@ -12,11 +12,10 @@ export function validateInvoice(body) {
   if (!validDate(fields.invoiceDate)) errors.invoiceDate = "Enter a valid date between 1900 and 2199.";
   fields.invoiceType = body?.invoiceType ?? "invoice";
   if (!["invoice", "tax_invoice"].includes(fields.invoiceType)) errors.invoiceType = "Choose Invoice or Tax Invoice.";
-  const price = calculateInvoice(body?.totalPerson, body?.perPersonAmount);
+  const price = calculateInvoice(body?.totalPerson, body?.totalAmount);
   if (!price) {
     if (!calculateInvoice(body?.totalPerson, "1")) errors.totalPerson = "Enter a whole number of persons from 1 to 999999.";
-    if (!calculateInvoice(1, body?.perPersonAmount)) errors.perPersonAmount = "Enter a positive rate up to INR 99,999,999.99 with up to two decimal places.";
-    if (!errors.totalPerson && !errors.perPersonAmount) errors.perPersonAmount = "Total cannot exceed INR 9,999,999,999.99.";
+    if (!calculateInvoice(1, body?.totalAmount)) errors.totalAmount = "Enter a total amount from INR 0.01 to INR 9,999,999,999.99 with up to two decimal places.";
   }
   if (Object.keys(errors).length) throw billingError("Check the highlighted invoice fields.", 400, errors);
   return { ...fields, ...price };

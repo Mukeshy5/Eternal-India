@@ -42,10 +42,12 @@ try {
   };
   const call = async (path, body, method = "POST") => { const reply = await fetch(`/api${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }); const result = reply.status === 204 ? null : await reply.json(); assert.ok(reply.ok, `${path}: ${reply.status} ${JSON.stringify(result)}`); return result; };
   await call("/technical/login", { email: config.adminEmail, password: config.adminPassword });
+  const office = (await call("/technical/office-addresses", { address: "Staff UI Office, Jaipur" })).address;
+  const gst = (await call("/technical/gst", { gstNumber: "08ABCDE1234F1Z7" })).gstRate;
   const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAUCAIAAAALACogAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAHUlEQVQokWO48+g1SYhhVMOj0VC6M5o0Xg/a/AAAqQdTblFbfKMAAAAASUVORK5CYII=", "base64"), now = new Date();
   const employee = { employeeId: "EI-AABBCCDDEEFF", name: "Staff UI Employee", email: "staff-ui-person@example.com", phone: "+919876543219", department: "Operations", designation: "Tour coordinator", status: "active", photo, photoMime: "image/png", version: 1, createdAt: now, updatedAt: now, deletedAt: null };
   await db.collection("staff").insertOne(employee);
-  const invoiceDraft = { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Staff UI Client", totalPerson: 2, perPersonAmount: "1500", recipientDetails: "Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" };
+  const invoiceDraft = { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Staff UI Client", totalPerson: 2, totalAmount: "1500", branchAddressId: office._id, gstId: gst._id, recipientDetails: "Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" };
   const invoice = (await call("/invoices", invoiceDraft)).invoice;
   let invoiceActivity;
   for (let attempt = 0; attempt < 30 && !invoiceActivity; attempt++) {
@@ -104,7 +106,7 @@ try {
   const accountNow = await db.collection("staff_accounts").findOne({ _id: saved._id });
   await call(`/technical/staff-accounts/${saved._id}`, { version: accountNow.version, canViewActivity: false }, "PATCH");
   assert.equal((await call("/staff/me", undefined, "GET")).staff.canViewActivity, false, "activity permission changes apply to the existing Staff session immediately");
-  const staffInvoiceDraft = { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Staff-created Client", totalPerson: 1, perPersonAmount: "1250", recipientDetails: "Jaipur", description: "Staff-issued travel services", notes: invoiceNotes, invoiceType: "invoice" };
+  const staffInvoiceDraft = { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Staff-created Client", totalPerson: 1, totalAmount: "1250", branchAddressId: office._id, gstId: gst._id, recipientDetails: "Jaipur", description: "Staff-issued travel services", notes: invoiceNotes, invoiceType: "invoice" };
   const staffInvoice = (await call("/staff/invoices", staffInvoiceDraft)).invoice;
   assert.equal(staffInvoice.createdBy.role, "staff");
   const editedStaffInvoice = (await call(`/staff/invoices/${staffInvoice._id}`, { ...staffInvoiceDraft, version: staffInvoice.version, description: "Updated staff travel services" }, "PUT")).invoice;

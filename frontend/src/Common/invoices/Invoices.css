@@ -54,6 +54,7 @@
 .invoice-edit-layout { display: grid; grid-template-columns: minmax(320px,.9fr) minmax(0,1.1fr); gap: 25px; align-items: start; }
 .invoice-form fieldset { border: 0; padding: 25px; margin: 0; min-width: 0; }
 .invoice-calculation { background: #f6f1f5; border-radius: 10px; padding: 18px; display: flex; align-items: center; justify-content: space-between; gap: 15px; margin: 22px 0; color: #71314f; }
+.invoice-info { padding: 12px 15px; border: 1px solid #e8dfeb; border-radius: 8px; background: #faf7fb; color: #645476 !important; font-size: 12px; }
 .invoice-calculation small { display: block; font-size: 10px; margin-top: 3px; }
 .invoice-calculation output { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
 .invoice-form fieldset > .invoice-actions { margin-top: 23px; }

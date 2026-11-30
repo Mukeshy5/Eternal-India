@@ -55,10 +55,10 @@ export async function invoicePdf(invoice) {
       const descriptionHeight = doc.heightOfString(invoice.description, { width: 235, lineGap: 2 });
       const rowHeight = Math.max(38, descriptionHeight + 18), tableHeight = 25 + rowHeight + 43;
       ensure(tableHeight + 14);
-      const tableY = doc.y, xs = [left + 12, left + 265, left + 321, left + 415], ws = [235, 44, 82, 92];
+      const tableY = doc.y, xs = [left + 12, left + 335, left + 415], ws = [305, 62, 92];
       doc.roundedRect(left, tableY, width, 25, 3).fill("#f2f4f8");
-      ["Description", "Quantity", "Rate", "Amount"].forEach((label, i) => text(label, xs[i], tableY + 7, 8, muted, { width: ws[i], align: i ? "right" : "left" }));
-      [invoice.description, invoice.totalPerson, invoiceMoney(invoice.perPersonAmount), invoiceMoney(invoice.totalAmount)].forEach((value, i) => text(value, xs[i], tableY + 35, 9, ink, { width: ws[i], align: i ? "right" : "left", lineGap: 2 }));
+      ["Description", "Persons", "Amount"].forEach((label, i) => text(label, xs[i], tableY + 7, 8, muted, { width: ws[i], align: i ? "right" : "left" }));
+      [invoice.description, invoice.totalPerson, invoiceMoney(invoice.totalAmount)].forEach((value, i) => text(value, xs[i], tableY + 35, 9, ink, { width: ws[i], align: i ? "right" : "left", lineGap: 2 }));
       const totalY = tableY + 25 + rowHeight;
       rule(totalY); text("TOTAL AMOUNT", left + 245, totalY + 11, 9, muted, { width: 120 });
       text(invoiceMoney(invoice.totalAmount), left + 365, totalY + 8, 15, plum, { width: width - 377, align: "right" });

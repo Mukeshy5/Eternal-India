@@ -13,10 +13,11 @@ import { createApp } from "../app.js";
 import { calculateInvoice, invoiceBank, invoiceNotes, invoiceToday } from "../../shared/invoices.js";
 import { invoiceCollection } from "../invoices/model.js";
 
-test("invoice money uses integer paise and rejects unsafe or malformed inputs", () => {
-  assert.deepEqual(calculateInvoice(4, "15000"), { totalPerson: 4, perPersonAmount: 15000, totalAmount: 60000, totalPaise: 6000000 });
-  assert.equal(calculateInvoice(3, "0.10").totalPaise, 30);
-  for (const [people, rate] of [[0, 10], [-1, 10], [1.5, 10], [true, 10], [1, 0], [1, "1.001"], [1, "1e3"], [1, {}], [999999, 99999999.99]]) assert.equal(calculateInvoice(people, rate), null);
+test("invoice totals use integer paise and remain independent of person count", () => {
+  assert.deepEqual(calculateInvoice(4, "15000"), { totalPerson: 4, totalAmount: 15000, totalPaise: 1500000 });
+  assert.equal(calculateInvoice(4, "15000").totalAmount, 15000);
+  assert.equal(calculateInvoice(3, "0.10").totalPaise, 10);
+  for (const [people, amount] of [[0, 10], [-1, 10], [1.5, 10], [true, 10], [1, 0], [1, "1.001"], [1, "1e3"], [1, {}], [999999, "10000000000.00"]]) assert.equal(calculateInvoice(people, amount), null);
 });
 
 test("invoice APIs persist, authorize, number concurrently, synchronize and generate PDFs", async (t) => {
@@ -25,7 +26,7 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
   const system = createApp({ client, db, config, schedulerOptions: { intervalMs: 0 } }); await system.decorationsReady;
   const server = system.app.listen(0, "127.0.0.1"); await once(server, "listening"); system.enquirySystem.realtime.attach(server);
   const origin = `http://127.0.0.1:${server.address().port}/api`; let cookie = "", technicalCookie = "", invoice;
-  const base = { invoiceDate: invoiceToday(), clientName: "Invoice QA Client", totalPerson: 4, perPersonAmount: "15000", recipientDetails: "Accounts Department\n12 Garden Road, New Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" };
+  let base = { invoiceDate: invoiceToday(), clientName: "Invoice QA Client", totalPerson: 4, totalAmount: "60000", recipientDetails: "Accounts Department\n12 Garden Road, New Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" };
   const request = (path, { method = "GET", body, auth = cookie } = {}) => fetch(origin + path, { method, headers: { "Content-Type": "application/json", ...(auth ? { Cookie: auth } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   async function json(path, options) { const reply = await request(path, options), data = reply.status === 204 ? null : await reply.json(); assert.ok(reply.ok, `${path}: ${reply.status} ${JSON.stringify(data)}`); return data; }
   const create = (patch = {}, path = "/invoices") => json(path, { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } });
@@ -49,11 +50,14 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
       technicalCookie = cookieHeader(await request("/technical/login", { method: "POST", auth: "", body: { email: "invoice-tech@example.com", password: "InvoiceTechnical9" } })); assert.ok(technicalCookie);
       assert.equal((await request("/admin/invoices", { auth: technicalCookie })).status, 403);
       assert.equal((await request("/invoices", { auth: technicalCookie })).status, 200);
+      const address = (await json("/admin/office-addresses", { method: "POST", body: { address: "12 Garden Road, New Delhi" } })).address;
+      const gst = (await json("/admin/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
+      base = { ...base, branchAddressId: address._id, gstId: gst._id };
     });
     await t.test("server validates input and snapshots trusted bank details and amount", async () => {
-      for (const patch of [{ clientName: "" }, { totalPerson: 0 }, { totalPerson: 1.5 }, { perPersonAmount: -1 }, { perPersonAmount: "12.001" }, { invoiceDate: "2026-02-30" }, { recipientDetails: {} }, { notes: "x".repeat(6001) }, { requestId: "bad" }]) assert.equal((await request("/invoices", { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } })).status, 400);
-      invoice = (await create({ totalAmount: 1, totalPaise: 1, companyBankDetails: { accountNumber: "forged" }, paymentQrAsset: "bad", invoiceNumber: "forged", createdBy: { name: "forged" } })).invoice;
-      assert.equal(invoice.invoiceNumber, "EI-INV-000001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.deepEqual(invoice.companyBankDetails, invoiceBank); assert.equal(invoice.paymentQrAsset, "payment-QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
+      for (const patch of [{ clientName: "" }, { totalPerson: 0 }, { totalPerson: 1.5 }, { totalAmount: -1 }, { totalAmount: "12.001" }, { branchAddressId: "" }, { gstId: "" }, { invoiceDate: "2026-02-30" }, { recipientDetails: {} }, { notes: "x".repeat(6001) }, { requestId: "bad" }]) assert.equal((await request("/invoices", { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } })).status, 400);
+      invoice = (await create({ totalPaise: 1, companyBankDetails: { accountNumber: "forged" }, paymentQrAsset: "bad", invoiceNumber: "forged", createdBy: { name: "forged" } })).invoice;
+      assert.equal(invoice.invoiceNumber, "EI-INV-000001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.deepEqual(invoice.companyBankDetails, { ...invoiceBank, branch: "12 Garden Road, New Delhi", gstin: "07ABCDE1234F1Z5" }); assert.equal(invoice.paymentQrAsset, "payment-QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
       const saved = await db.collection(invoiceCollection).findOne({ _id: new ObjectId(invoice._id) }); assert.equal(saved.totalAmount, 60000); assert.ok(saved.createdAt instanceof Date);
       await assert.rejects(db.collection(invoiceCollection).insertOne({ clientName: "Malformed" }), (error) => error.code === 121);
       assert.equal((await json(`/technical/invoices/${invoice._id}`, { auth: technicalCookie })).invoice.invoiceNumber, invoice.invoiceNumber);
@@ -74,15 +78,15 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
       assert.equal((await json("/invoices?search=Concurrent&pageSize=10")).invoices.length, 10);
       assert.equal((await json("/invoices?search=Concurrent&pageSize=10&page=2")).invoices.length, 2);
       assert.equal((await json("/invoices?search=%5B%2E*%5D")).total, 0, "search is literal, not an injected expression");
-      await create({ clientName: "Historical client", invoiceDate: "2024-01-15", perPersonAmount: "0.10", totalPerson: 3 });
-      for (const filter of ["date=2024-01-15", "from=2024-01-01&to=2024-01-31", "month=2024-01", "year=2024"]) { const result = await json(`/invoices?${filter}`); assert.equal(result.total, 1); assert.equal(result.filteredAmount, .3); }
+      await create({ clientName: "Historical client", invoiceDate: "2024-01-15", totalAmount: "0.10", totalPerson: 3 });
+      for (const filter of ["date=2024-01-15", "from=2024-01-01&to=2024-01-31", "month=2024-01", "year=2024"]) { const result = await json(`/invoices?${filter}`); assert.equal(result.total, 1); assert.equal(result.filteredAmount, .1); }
       assert.equal((await json("/invoices?sort=oldest")).invoices[0].clientName, "Historical client");
       for (const query of ["date=2026-02-30", "from=2026-12-31&to=2026-01-01", "month=2026-13", "year=1800", "pageSize=13", "sort=bad", "search[x]=x", "page=1.5"]) assert.equal((await request(`/invoices?${query}`)).status, 400);
     });
     await t.test("cross-panel updates preserve number, audit identity and reject stale writes", async () => {
       const old = invoice;
-      invoice = (await json(`/technical/invoices/${invoice._id}`, { method: "PUT", auth: technicalCookie, body: { ...base, clientName: "Updated client", totalPerson: 3, perPersonAmount: "100.10", totalAmount: 1, invoiceNumber: "forged", version: invoice.version } })).invoice;
-      assert.equal(invoice.totalAmount, 300.3); assert.equal(invoice.invoiceNumber, old.invoiceNumber); assert.deepEqual(invoice.createdBy, old.createdBy); assert.equal(invoice.updatedBy.email, "invoice-tech@example.com"); assert.equal(invoice.version, 2);
+      invoice = (await json(`/technical/invoices/${invoice._id}`, { method: "PUT", auth: technicalCookie, body: { ...base, clientName: "Updated client", totalPerson: 3, totalAmount: "100.10", invoiceNumber: "forged", version: invoice.version } })).invoice;
+      assert.equal(invoice.totalAmount, 100.1); assert.equal(invoice.invoiceNumber, old.invoiceNumber); assert.deepEqual(invoice.createdBy, old.createdBy); assert.equal(invoice.updatedBy.email, "invoice-tech@example.com"); assert.equal(invoice.version, 2);
       assert.equal((await request(`/invoices/${invoice._id}`, { method: "PUT", body: { ...base, version: 1 } })).status, 409);
       assert.equal((await request(`/invoices/${invoice._id}`, { method: "DELETE", body: { version: 1 } })).status, 409);
       assert.ok(await db.collection("enquiry_events").findOne({ type: "invoice-change", invoiceId: invoice._id, action: "updated" }));
