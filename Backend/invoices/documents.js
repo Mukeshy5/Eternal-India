@@ -36,13 +36,17 @@ export async function invoicePdf(invoice) {
       text(invoice.invoiceType === "tax_invoice" ? "TAX INVOICE" : "INVOICE", right - 210, 40, 20, plum, { width: 210, align: "right" });
       text(invoiceCompany, left, 89, 9, plum, { width: 260 });
       text(`${invoice.invoiceNumber}  |  ${invoiceDateLabel(invoice.invoiceDate)}`, right - 260, 89, 8.5, muted, { width: 260, align: "right" });
-      rule(111, left, right, gold);
+      doc.font("Invoice").fontSize(7.5);
+      const addressHeight = invoice.companyAddress ? doc.heightOfString(invoice.companyAddress, { width, lineGap: 1 }) : 0;
+      if (invoice.companyAddress) text(invoice.companyAddress, left, 102, 7.5, muted, { width, lineGap: 1 });
+      const headerRuleY = Math.max(111, 102 + addressHeight + 6);
+      rule(headerRuleY, left, right, gold);
       rule(787, left, right, gold);
       text(invoiceCompany, left, 796, 7.5, plum, { width: width - 60 });
       text("Thank you for choosing Eternal India!", left, 810, 7.5, muted, { width: width - 60 });
       doc.page.margins.bottom = 70;
       flowStyle = previousStyle; doc.font("Invoice").fontSize(flowStyle.size).fillColor(flowStyle.color);
-      doc.x = left; doc.y = 125;
+      doc.x = left; doc.y = headerRuleY + 14;
     };
     const ensure = (height) => { if (doc.y + height > doc.page.height - 70) doc.addPage(); };
     try {

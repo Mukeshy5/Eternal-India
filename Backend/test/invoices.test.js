@@ -51,13 +51,14 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
       assert.equal((await request("/admin/invoices", { auth: technicalCookie })).status, 403);
       assert.equal((await request("/invoices", { auth: technicalCookie })).status, 200);
       const address = (await json("/admin/office-addresses", { method: "POST", body: { address: "12 Garden Road, New Delhi" } })).address;
+      const headerAddress = (await json("/admin/office-addresses", { method: "POST", body: { address: "ETERNAL INDIA, 20 Connaught Place, New Delhi" } })).address;
       const gst = (await json("/admin/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
-      base = { ...base, branchAddressId: address._id, gstId: gst._id };
+      base = { ...base, headerAddressId: headerAddress._id, branchAddressId: address._id, gstId: gst._id };
     });
     await t.test("server validates input and snapshots trusted bank details and amount", async () => {
-      for (const patch of [{ clientName: "" }, { totalPerson: 0 }, { totalPerson: 1.5 }, { totalAmount: -1 }, { totalAmount: "12.001" }, { branchAddressId: "" }, { gstId: "" }, { invoiceDate: "2026-02-30" }, { recipientDetails: {} }, { notes: "x".repeat(6001) }, { requestId: "bad" }]) assert.equal((await request("/invoices", { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } })).status, 400);
+      for (const patch of [{ clientName: "" }, { totalPerson: 0 }, { totalPerson: 1.5 }, { totalAmount: -1 }, { totalAmount: "12.001" }, { headerAddressId: "" }, { branchAddressId: "" }, { gstId: "" }, { invoiceDate: "2026-02-30" }, { recipientDetails: {} }, { notes: "x".repeat(6001) }, { requestId: "bad" }]) assert.equal((await request("/invoices", { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } })).status, 400);
       invoice = (await create({ totalPaise: 1, companyBankDetails: { accountNumber: "forged" }, paymentQrAsset: "bad", invoiceNumber: "forged", createdBy: { name: "forged" } })).invoice;
-      assert.equal(invoice.invoiceNumber, "EI-INV-000001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.deepEqual(invoice.companyBankDetails, { ...invoiceBank, branch: "12 Garden Road, New Delhi", gstin: "07ABCDE1234F1Z5" }); assert.equal(invoice.paymentQrAsset, "payment-QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
+      assert.equal(invoice.invoiceNumber, "EI-INV-000001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.equal(invoice.companyAddress, "ETERNAL INDIA, 20 Connaught Place, New Delhi"); assert.deepEqual(invoice.companyBankDetails, { ...invoiceBank, branch: "12 Garden Road, New Delhi", gstin: "07ABCDE1234F1Z5" }); assert.equal(invoice.paymentQrAsset, "payment-QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
       const saved = await db.collection(invoiceCollection).findOne({ _id: new ObjectId(invoice._id) }); assert.equal(saved.totalAmount, 60000); assert.ok(saved.createdAt instanceof Date);
       await assert.rejects(db.collection(invoiceCollection).insertOne({ clientName: "Malformed" }), (error) => error.code === 121);
       assert.equal((await json(`/technical/invoices/${invoice._id}`, { auth: technicalCookie })).invoice.invoiceNumber, invoice.invoiceNumber);

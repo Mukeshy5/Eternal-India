@@ -94,7 +94,7 @@ test("enquiries, vouchers, invoices and history update live across Admin, Techni
     const hotel = (await json(panels[1], "hotels", "POST", { name: "Shared Hotel", address: "Delhi", starRating: "4-Star (Upscale / Deluxe)", amount: 1000 })).hotel;
     const gst = (await json(panels[1], "gst", "POST", { gstNumber: "07ABCDE1234F1Z5" })).gstRate;
     const office = (await json(panels[1], "office-addresses", "POST", { address: "Shared Delhi office" })).address;
-    const invoiceBody = { invoiceDate: invoiceToday(), totalPerson: 2, totalAmount: "1500", branchAddressId: office._id, gstId: gst._id, recipientDetails: "Delhi", description: "Shared service", notes: invoiceNotes, invoiceType: "invoice" };
+    const invoiceBody = { invoiceDate: invoiceToday(), totalPerson: 2, totalAmount: "1500", headerAddressId: office._id, branchAddressId: office._id, gstId: gst._id, recipientDetails: "Delhi", description: "Shared service", notes: invoiceNotes, invoiceType: "invoice" };
     const voucherBody = { hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "CP", voucherDate: indiaDate(), requirement: "One room", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi", departureDate: "2026-12-03", departurePlace: "Delhi", basePrice: "1000", status: "confirmed" };
     for (const creator of panels.slice(0, 3)) {
       await t.test(`${creator.name} creates and corrects records visible live in all panels`, async () => {

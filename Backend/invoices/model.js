@@ -7,6 +7,7 @@ export async function ensureInvoiceModels(db) {
       invoiceNumber: { ...string, pattern: "^EI-INV-[0-9]{6,}$" }, invoiceDate: { ...string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
       clientName: { ...string, minLength: 1, maxLength: 160 }, totalPerson: { ...numeric, minimum: 1, maximum: 999999, multipleOf: 1 },
       perPersonAmount: { ...numeric, minimum: 0.01, maximum: 99999999.99 }, totalAmount: { ...numeric, minimum: 0.01, maximum: 9999999999.99 }, totalPaise: { ...numeric, minimum: 1, maximum: 999999999999, multipleOf: 1 },
+      headerAddressId: { bsonType: "string", pattern: "^(|[a-fA-F0-9]{24})$" }, companyAddress: { ...string, maxLength: 600 },
       branchAddressId: { bsonType: "string", pattern: "^(|[a-fA-F0-9]{24})$" }, gstId: { bsonType: "string", pattern: "^(|[a-fA-F0-9]{24})$" },
       recipientDetails: { ...string, maxLength: 4000 }, notes: { ...string, maxLength: 6000 }, description: { ...string, maxLength: 300 },
       invoiceType: { enum: ["invoice", "tax_invoice"] }, companyBankDetails: { bsonType: "object", required: ["accountName", "accountNumber", "ifsc", "branch", "accountType", "gstin"] },

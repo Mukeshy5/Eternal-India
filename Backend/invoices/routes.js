@@ -63,6 +63,19 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
       companyBankDetails: { ...invoiceBank, branch: address, gstin },
     };
   }
+  async function selectedInvoiceAddress(body, previous) {
+    const headerAddressId = typeof body?.headerAddressId === "string" ? body.headerAddressId : "";
+    if (!headerAddressId && previous && !previous.headerAddressId) {
+      return { headerAddressId, companyAddress: previous.companyAddress || "" };
+    }
+    if (!validObjectId(headerAddressId)) {
+      throw billingError("Select an invoice address to print at the top.", 400, { headerAddressId: "Select a saved office address." });
+    }
+    const record = await db.collection(officeCollection).findOne({ _id: new ObjectId(headerAddressId) });
+    const address = record?.address || (previous?.headerAddressId === headerAddressId ? previous.companyAddress : "");
+    if (!address) throw billingError("The selected invoice address is no longer available. Refresh your selections.", 400, { headerAddressId: "Select an existing office address." });
+    return { headerAddressId, companyAddress: address };
+  }
   router.get("/invoices", ...guard, async (req, res) => {
     const { filter: searchFilter, page: requested, pageSize, direction } = invoiceQuery(req.query), today = invoiceToday(), month = today.slice(0, 7);
     const filter = searchFilter;
@@ -82,7 +95,7 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
   });
   router.get("/invoices/:id", ...guard, async (req, res) => res.json({ invoice: publicInvoice(await get(req.params.id, req), req) }));
   router.post("/invoices", ...guard, async (req, res) => {
-    const fields = { ...validateInvoice(req.body), ...await selectedBankDetails(req.body) };
+    const fields = { ...validateInvoice(req.body), ...await selectedInvoiceAddress(req.body), ...await selectedBankDetails(req.body) };
     if (typeof req.body.requestId !== "string" || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(req.body.requestId)) throw billingError("Supply a valid invoice request ID.");
     const createdBy = actor(req), requestKey = `${createdBy.id}:${req.body.requestId}`, hash = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
     let reservation = await requests.findOne({ requestKey });
@@ -109,7 +122,7 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
   router.put("/invoices/:id", ...guard, async (req, res) => {
     const previous = await get(req.params.id, req);
     if (staffMode && (previous.createdBy?.id !== req.staffAccount._id.toString() || previous.createdBy?.role !== "staff")) throw billingError("You can only edit invoices created by your Staff account.", 403);
-    const fields = { ...validateInvoice(req.body), ...await selectedBankDetails(req.body, previous) };
+    const fields = { ...validateInvoice(req.body), ...await selectedInvoiceAddress(req.body, previous), ...await selectedBankDetails(req.body, previous) };
     if (!Number.isInteger(req.body.version) || req.body.version !== previous.version) throw billingError("This invoice changed in another panel. Reload it before editing.", 409);
     const invoice = await records.findOneAndUpdate({ _id: previous._id, version: req.body.version }, { $set: { ...fields, updatedBy: actor(req), updatedAt: new Date() }, $inc: { version: 1 } }, { returnDocument: "after" });
     if (!invoice) throw billingError("This invoice changed or was deleted. Reload it before editing.", 409);

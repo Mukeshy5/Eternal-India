@@ -11,6 +11,7 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     clientName: invoice?.clientName || "",
     totalPerson: String(invoice?.totalPerson || ""),
     totalAmount: String(invoice?.totalAmount ?? ""),
+    headerAddressId: invoice?.headerAddressId || "",
     branchAddressId: invoice?.branchAddressId || "",
     gstId: invoice?.gstId || "",
     recipientDetails: invoice?.recipientDetails || "",
@@ -70,11 +71,14 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     setAttempted(true);
     const legacyBankSnapshot = invoice && !invoice.branchAddressId && !invoice.gstId;
     const bankSelectionValid = legacyBankSnapshot && !form.branchAddressId && !form.gstId || form.branchAddressId && form.gstId;
-    if (price && bankSelectionValid) onSave({ ...form, ...price, ...(invoice ? { version: invoice.version } : { requestId }) });
+    const legacyHeaderAddress = invoice && !invoice.headerAddressId;
+    const headerSelectionValid = legacyHeaderAddress && !form.headerAddressId || form.headerAddressId;
+    if (price && bankSelectionValid && headerSelectionValid) onSave({ ...form, ...price, ...(invoice ? { version: invoice.version } : { requestId }) });
     else heading.current?.focus();
   }
   const field = (name, label, props = {}, multiline = false) => <label className={`invoice-field ${multiline ? "invoice-field-wide" : ""}`} key={name}><span>{label}</span>{multiline ? <textarea name={name} value={form[name]} onChange={change} rows={name === "notes" ? 7 : 3} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `invoice-error-${name}` : undefined} {...props} /> : <input name={name} value={form[name]} onChange={change} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `invoice-error-${name}` : undefined} {...props} />}{errors[name] && <small id={`invoice-error-${name}`} role="alert">{errors[name]}</small>}</label>;
   const officeAddresses = options?.officeAddresses || [], gstRates = options?.gstRates || [];
+  const selectedHeaderAddress = officeAddresses.find((item) => item._id === form.headerAddressId);
   const selectedAddress = officeAddresses.find((item) => item._id === form.branchAddressId);
   const selectedGst = gstRates.find((item) => item._id === form.gstId);
   const previewBank = {
@@ -92,6 +96,7 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
       {field("clientName", "Client name *", { required: true, maxLength: 160, autoComplete: "name", placeholder: "Full client name" })}
       {field("totalPerson", "Total person *", { type: "number", required: true, min: 1, max: 999999, step: 1, inputMode: "numeric", placeholder: "4" })}
       {field("totalAmount", "Total amount (INR) *", { type: "number", required: true, min: .01, max: 9999999999.99, step: .01, inputMode: "decimal", placeholder: "60000.00" })}
+      <label className="invoice-field invoice-field-wide"><span>Invoice address (shown at top) *</span><select name="headerAddressId" required={!(invoice && !invoice.headerAddressId)} value={form.headerAddressId} onChange={change} aria-invalid={!!errors.headerAddressId}><option value="">Select invoice address</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{invoice?.headerAddressId && !officeAddresses.some((item) => item._id === invoice.headerAddressId) && <option value={invoice.headerAddressId}>{invoice.companyAddress} (saved snapshot)</option>}</select>{errors.headerAddressId && <small role="alert">{errors.headerAddressId}</small>}</label>
       <label className="invoice-field"><span>Branch address *</span><select name="branchAddressId" required={!legacyBankSnapshot} value={form.branchAddressId} onChange={change} aria-invalid={!!errors.branchAddressId}><option value="">Select saved office address</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{invoice?.branchAddressId && !officeAddresses.some((item) => item._id === invoice.branchAddressId) && <option value={invoice.branchAddressId}>{invoice.companyBankDetails.branch} (saved snapshot)</option>}</select>{errors.branchAddressId && <small role="alert">{errors.branchAddressId}</small>}</label>
       <label className="invoice-field"><span>GST number *</span><select name="gstId" required={!legacyBankSnapshot} value={form.gstId} onChange={change} aria-invalid={!!errors.gstId}><option value="">Select company GST number</option>{gstRates.map((item) => <option key={item._id} value={item._id} disabled={!item.gstNumber}>{item.gstNumber || "GST number not configured"}</option>)}{invoice?.gstId && !gstRates.some((item) => item._id === invoice.gstId) && <option value={invoice.gstId}>{invoice.companyBankDetails.gstin} (saved snapshot)</option>}</select>{errors.gstId && <small role="alert">{errors.gstId}</small>}</label>
       {field("recipientDetails", "To: billing address / recipient details", { maxLength: 4000, placeholder: "Address, contact details or billing instructions" }, true)}
@@ -102,9 +107,10 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     {options && (!officeAddresses.length || !gstRates.some((item) => item.gstNumber)) && <p className="invoice-info">{!officeAddresses.length ? "Add an office address in Address Add. " : ""}{!gstRates.some((item) => item.gstNumber) ? "Add a valid GST number in Add GST." : ""}</p>}
     <div className="invoice-calculation"><span>Total amount <small>Manually entered; person count is independent.</small></span><output aria-live="polite" aria-label="Total amount">{invoiceMoney(price?.totalAmount)}</output></div>
     {attempted && !price && <p className="invoice-error" role="alert">Enter a positive whole number of persons and a total amount from INR 0.01 to INR 9,999,999,999.99 with up to two decimal places.</p>}
+    {attempted && !form.headerAddressId && !(invoice && !invoice.headerAddressId) && <p className="invoice-error" role="alert">Select an invoice address to show at the top of the printout.</p>}
     {attempted && !form.branchAddressId && !legacyBankSnapshot && <p className="invoice-error" role="alert">Select a saved office address for the Branch details.</p>}
     {attempted && !form.gstId && !legacyBankSnapshot && <p className="invoice-error" role="alert">Select a saved GST number.</p>}
     {field("notes", "Invoice notes (one per line)", { maxLength: 6000 }, true)}
     <div className="invoice-actions"><button className="invoice-primary" type="submit" disabled={loadingOptions || !!optionsError}>{busy ? "Saving…" : invoice ? "Save invoice changes" : "Save invoice"}</button><button type="button" onClick={cancel}>Cancel</button></div></fieldset>
-  </form><aside className="invoice-draft"><div className="invoice-preview-caption"><strong>Live preview</strong><span>PDF and print use the saved invoice</span></div><InvoiceTemplate invoice={{ ...form, ...price, companyBankDetails: previewBank, invoiceNumber: invoice?.invoiceNumber, totalAmount: price?.totalAmount || 0 }} /></aside></div>;
+  </form><aside className="invoice-draft"><div className="invoice-preview-caption"><strong>Live preview</strong><span>PDF and print use the saved invoice</span></div><InvoiceTemplate invoice={{ ...form, ...price, companyAddress: selectedHeaderAddress?.address || invoice?.companyAddress || "", companyBankDetails: previewBank, invoiceNumber: invoice?.invoiceNumber, totalAmount: price?.totalAmount || 0 }} /></aside></div>;
 }

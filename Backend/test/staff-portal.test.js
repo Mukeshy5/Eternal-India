@@ -128,7 +128,7 @@ test("Staff Panel shares business records while protecting personal data and wri
       const hotel = (await json("/technical/hotels", { method: "POST", body: { name: "Portal hotel", address: "Delhi", starRating: "4-Star (Upscale / Deluxe)", amount: 1000 } })).hotel;
       const gst = (await json("/technical/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
       const office = (await json("/technical/office-addresses", { method: "POST", body: { name: "Delhi office", address: "12 Office Road, Delhi", phone: "+91 11 41715155" } })).address;
-      invoiceOptions = { gstId: gst._id, branchAddressId: office._id };
+      invoiceOptions = { gstId: gst._id, branchAddressId: office._id, headerAddressId: office._id };
       const reservation = (await json("/staff/vouchers/invoice", { auth: staffCookie, method: "POST", body: { requestId: randomUUID() } })).invoice;
       voucherBody = { reservationId: reservation.reservationId, hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "MAP", guestName: "Portal Guest", voucherDate: indiaDate(), requirement: "Two rooms", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi airport", departureDate: "2026-12-03", departurePlace: "Delhi station", basePrice: "1000", status: "confirmed", createdBy: "spoofed-admin" };
       voucher = (await json("/staff/vouchers", { auth: staffCookie, method: "POST", body: voucherBody })).voucher; assert.equal(voucher.createdBy, staffActor(employee._id));
