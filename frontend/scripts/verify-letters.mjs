@@ -80,7 +80,8 @@ export async function verifyLetters(vite) {
     await waitFor(() => container.querySelector('[name="joiningDate"]')?.value === "2025-01-01", "employee joining date dynamically fetched");
     assert.ok(container.querySelector(".letter-paper").textContent.includes(person.employeeId));
     assert.doesNotMatch(container.querySelector(".letter-paper").textContent, /Issue date:/);
-    assert.ok(container.querySelector(".letter-acceptance-employee").textContent.includes("Employee acceptance"));
+    const experienceAcceptance = container.querySelector(".letter-acceptance").textContent;
+    assert.ok(experienceAcceptance.includes("Employee acceptance")); assert.ok(experienceAcceptance.includes("For Eternal India")); assert.ok(experienceAcceptance.includes("Authorised Signatory · Human Resources"));
     await waitFor(() => container.querySelector(".letter-company-signature-image")?.getAttribute("src")?.startsWith("data:image/png;base64,") && container.querySelector(".letter-company-stamp-image")?.getAttribute("src")?.startsWith("data:image/png;base64,"), "joining-letter acceptance includes saved signature and stamp");
     assert.doesNotMatch(container.querySelector(".letter-paper").textContent, /gross salary|45,000/i);
     await act(async () => type("content", "Dear Letter UI Employee,\n\nThis is the edited joining letter body."));
@@ -106,6 +107,8 @@ export async function verifyLetters(vite) {
     await waitFor(() => ![...container.querySelectorAll("button")].find((item) => item.textContent === "+ Create experience letter")?.disabled, "experience defaults"); await click("+ Create experience letter");
     await waitFor(() => container.querySelector(".letter-employee-results button"), "experience employee selector"); await act(async () => container.querySelector(".letter-employee-results button").click());
     await waitFor(() => container.querySelector(".letter-selected-employee"), "experience employee auto-filled");
+    assert.ok(container.querySelector(".letter-acceptance-employee").textContent.includes("Employee acceptance"));
+    await waitFor(() => container.querySelector(".letter-company-signature-image")?.getAttribute("src")?.startsWith("data:image/png;base64,") && container.querySelector(".letter-company-stamp-image")?.getAttribute("src")?.startsWith("data:image/png;base64,"), "experience-letter acceptance includes saved signature and stamp");
     await act(async () => { type("issueDate", "2026-11-14"); type("lastWorkingDate", "2026-10-31"); });
     assert.ok([...container.querySelectorAll(".letter-editor input[readonly]")].some((field) => field.value === "1 year, 10 months"));
     assert.doesNotMatch(container.querySelector(".letter-paper").textContent, /employment duration|1 year, 10 months/i); await submit();

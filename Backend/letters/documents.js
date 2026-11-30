@@ -58,22 +58,20 @@ export async function employmentLetterPdf(letter, { preview = false, certificati
       doc.x = 52; doc.y = factsY + factsHeight + 3;
       doc.moveDown(0.6);
       paragraph(letter.content);
-      if (letter.type === "joining") {
-        keep(98); doc.moveDown(0.5);
-        const acceptanceY = doc.y, gap = 24, columnWidth = (width - gap) / 2, companyX = 52 + columnWidth + gap;
-        doc.font("Letter").fontSize(9).fillColor(ink).text("Employee acceptance", 52, acceptanceY, { width: columnWidth, lineBreak: false });
-        doc.fontSize(8).fillColor(muted).text("Signature", 52, acceptanceY + 25, { lineBreak: false });
-        doc.moveTo(52 + 48, acceptanceY + 40).lineTo(52 + columnWidth, acceptanceY + 40).strokeColor("#627480").stroke();
-        doc.text("Date", 52, acceptanceY + 57, { lineBreak: false });
-        doc.moveTo(52 + 27, acceptanceY + 72).lineTo(52 + columnWidth, acceptanceY + 72).strokeColor("#627480").stroke();
-        doc.font("Letter").fontSize(9).fillColor(ink).text(`For ${letter.company.name}`, companyX, acceptanceY, { width: columnWidth, lineBreak: false });
-        if (signatureImage) doc.image(signatureImage, companyX + 16, acceptanceY + 18, { fit: [columnWidth - 78, 28] });
-        if (stampImage) doc.image(stampImage, companyX + columnWidth - 51, acceptanceY + 14, { fit: [46, 46] });
-        doc.moveTo(companyX, acceptanceY + 53).lineTo(companyX + columnWidth, acceptanceY + 53).strokeColor("#627480").stroke();
-        doc.fontSize(8).fillColor(muted).text(letter.company.signatory || "Authorised Signatory", companyX, acceptanceY + 58, { width: columnWidth, lineBreak: false });
-        if (letter.company.signatoryTitle) doc.text(letter.company.signatoryTitle, companyX, acceptanceY + 71, { width: columnWidth, lineBreak: false });
-        doc.x = 52; doc.y = acceptanceY + 93;
-      }
+      keep(98); doc.moveDown(0.5);
+      const acceptanceY = doc.y, gap = 24, columnWidth = (width - gap) / 2, companyX = 52 + columnWidth + gap;
+      doc.font("Letter").fontSize(9).fillColor(ink).text("Employee acceptance", 52, acceptanceY, { width: columnWidth, lineBreak: false });
+      doc.fontSize(8).fillColor(muted).text("Signature", 52, acceptanceY + 25, { lineBreak: false });
+      doc.moveTo(52 + 48, acceptanceY + 40).lineTo(52 + columnWidth, acceptanceY + 40).strokeColor("#627480").stroke();
+      doc.text("Date", 52, acceptanceY + 57, { lineBreak: false });
+      doc.moveTo(52 + 27, acceptanceY + 72).lineTo(52 + columnWidth, acceptanceY + 72).strokeColor("#627480").stroke();
+      doc.font("Letter").fontSize(9).fillColor(ink).text(`For ${letter.company.name}`, companyX, acceptanceY, { width: columnWidth, lineBreak: false });
+      if (signatureImage) doc.image(signatureImage, companyX + 16, acceptanceY + 18, { fit: [columnWidth - 78, 28] });
+      if (stampImage) doc.image(stampImage, companyX + columnWidth - 51, acceptanceY + 14, { fit: [46, 46] });
+      doc.moveTo(companyX, acceptanceY + 53).lineTo(companyX + columnWidth, acceptanceY + 53).strokeColor("#627480").stroke();
+      doc.fontSize(8).fillColor(muted).text(letter.company.signatory || "Authorised Signatory", companyX, acceptanceY + 58, { width: columnWidth, lineBreak: false });
+      if (letter.company.signatoryTitle) doc.text(letter.company.signatoryTitle, companyX, acceptanceY + 71, { width: columnWidth, lineBreak: false });
+      doc.x = 52; doc.y = acceptanceY + 93;
       const pages = doc.bufferedPageRange();
       for (let page = 0; page < pages.count; page++) {
         doc.switchToPage(page);

@@ -135,7 +135,7 @@ test("letters use real MongoDB, shared authenticated APIs and permanent atomic P
       assert.match(experience.letterNumber, /^EI\/EL\/2026\/000001$/); assert.equal(experience.employmentDuration, "1 year, 10 months"); assert.equal(experience.responsibilities, ""); assert.equal(experience.performance, "");
       const pdf = Buffer.from(await (await request(`/admin/letters/${experience._id}/pdf`)).arrayBuffer()); await persistQa(pdf, "experience-letter.pdf");
       assert.equal((pdf.toString("latin1").match(/\/Type \/Page\b/g) || []).length, 1, "A standard experience letter fits one A4 page");
-      assert.equal(experience.company.certificationImageId, joining.company.certificationImageId); assert.match(pdf.toString("latin1"), /\/Width 1640/);
+      assert.equal(experience.company.certificationImageId, joining.company.certificationImageId); assert.match(pdf.toString("latin1"), /\/Width 1640/); assert.match(pdf.toString("latin1"), /\/Width 800/);
       assert.equal((await (await request("/admin/letters?type=experience&search=Operations&from=2026-11-01&to=2026-11-30")).json()).total, 1);
       assert.equal((await (await request("/technical/letters?search=.%2A")).json()).total, 0);
       assert.equal((await request("/admin/letters?from=2026-02-30")).status, 400);
