@@ -6,14 +6,14 @@ Both panels use the same `employment_letters` collection and route handlers. Ope
 
 1. Add an employee in Staff Management. Joining date and monthly gross salary are optional staff fields; older records continue to work.
 2. Create a letter, search and select an employee. Name, employee ID, designation and department are fetched from the existing staff collection. Joining date prefills from the staff record or the most recent saved joining letter.
-3. Review issue/employment dates, company address/contact details and wording. Both letter types use the saved company identity and omit salary, terms and signatory sections. Responsibility and performance sections are not included in generated documents. Duration includes the last working day and uses calendar anniversaries.
+3. Review employment dates, company address/contact details and wording. Joining letters do not print an issue date; experience letters show one. Both letter types omit salary and terms. Responsibility and performance sections are not included in generated documents. Duration includes the last working day and uses calendar anniversaries.
 4. Review the live letterhead or server PDF preview. Draft previews are marked **NOT ISSUED** and create no database document or reference reservation.
 5. Generate and save. The backend assigns an `EI/JL/YYYY/000001` or `EI/EL/YYYY/000001` reference and saves the letter and final PDF together. Preview, print and download use that saved PDF.
 6. History supports employee/reference/department/designation search, issue-date filters and pagination. History refreshes every 15 seconds while visible and on window focus. Concurrent editors receive a conflict instead of overwriting each other.
 
 Company defaults reuse the existing company configuration and shared voucher branding/address. An account with staff edit permission can save company identity and contact details as shared defaults for future letters. Each generated letter keeps its own company and employee snapshot. Editing company defaults or staff later does not rewrite issued letters. Existing historical letters can still be viewed and amended after staff deletion. Editing an issued letter preserves its reference and increments its version.
 
-Both letter footers include **Company certification**, a centered image and a separate contact line. In the company section, upload the actual company PNG/JPEG/WebP (up to 5 MB and 16 megapixels), then choose **Save company details for future letters** to share the selection between both panels and letter types. Without a custom selection, the backend builds the footer from the five existing company-supplied artworks in `frontend/src/assets/CompanyCertification/`. No placeholder artwork or remote image URL is used.
+Both letter footers include **Company certification**, a centered image and a separate contact line. Joining letters also include an employee acceptance area and an optional authorized-signature/company-stamp block. In the company section, upload PNG/JPEG/WebP images (up to 5 MB and 16 megapixels), then choose **Save company details for future letters** to share the selections between both panels. Each letter snapshots the selected images. Without a custom certification selection, the backend builds the footer from the five existing company-supplied artworks in `frontend/src/assets/CompanyCertification/`. No placeholder artwork or remote image URL is used.
 
 The live document print layout is A4 portrait with 12 mm margins, and generated PDFs use A4 pages. The standard wording and summary omit gross salary and employment duration. Saved historical records may retain salary metadata, but the letter editor and document do not show it.
 
@@ -47,6 +47,8 @@ All paths below follow either `/api/admin` or `/api/technical`.
 | PUT | `/letters/settings` | Save `{ company, version }` |
 | POST | `/letters/certifications` | Upload one multipart `certification` PNG/JPEG/WebP; requires `edit` |
 | GET | `/letters/certifications/:imageId` | Authenticated image metadata and PNG data URL |
+| POST | `/letters/marks/signature` or `/letters/marks/stamp` | Upload one multipart `mark` PNG/JPEG/WebP for joining-letter signatures/stamps; requires `edit` |
+| GET | `/letters/images/:imageId` | Authenticated signature/stamp image metadata and PNG data URL |
 | GET | `/letters/employees?search=&page=` | Paginated employee search, including inactive employees |
 | GET | `/letters/employees/:id` | Employee details and employment defaults |
 | GET | `/letters?type=joining&search=&staffId=&from=&to=&page=` | Filtered history (`from/to` are issue dates) |

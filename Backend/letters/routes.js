@@ -10,7 +10,7 @@ import { validateCompany, validateLetter } from "./validation.js";
 import { employmentLetterPdf } from "./documents.js";
 import multer from "multer";
 import { defaultCertificationImageId } from "../../shared/companyCertifications.js";
-import { certificationCollection, certificationImage, certificationResponse, normalizeCertification } from "./certifications.js";
+import { certificationImage, certificationResponse, letterImage, normalizeCertification, normalizeLetterMark, persistLetterImage } from "./certifications.js";
 
 const objectId = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(value) ? new ObjectId(value) : null;
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -27,18 +27,30 @@ export function registerLetterRoutes({ management, db, requireAdmin, config }) {
   const pdfLimit = rateLimit({ windowMs: 60000, limit: 30, keyGenerator: (req) => req.admin._id.toString(), standardHeaders: "draft-8", legacyHeaders: false, message: { message: "Too many PDF generation requests. Please wait a minute and try again." } });
   const settings = async () => await db.collection("employment_letter_settings").findOne({ _id: "company" }) || { company: { ...letterCompany, name: config.companyName || letterCompany.name }, version: 0 };
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } }).single("certification");
+  const markUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } }).single("mark");
   router.post("/letters/certifications", ...guard("edit"), pdfLimit, (req, res, next) => upload(req, res, (error) => error ? validationError(res, { "company.certificationImageId": "Upload one PNG, JPEG or WebP certification image, up to 5 MB." }) : next()), async (req, res) => {
     const image = await normalizeCertification(req.file);
-    await db.collection(certificationCollection).updateOne({ _id: image._id }, { $setOnInsert: { ...image, createdAt: new Date(), createdBy: req.admin._id } }, { upsert: true });
+    await persistLetterImage(db, image, req.admin._id);
+    res.status(201).json(certificationResponse(image));
+  });
+  router.post("/letters/marks/:kind", ...guard("edit"), pdfLimit, (req, res, next) => {
+    if (!["signature", "stamp"].includes(req.params.kind)) return validationError(res, { "company.signatureImageId": "Choose signature or stamp." });
+    markUpload(req, res, (error) => error ? validationError(res, { [`company.${req.params.kind}ImageId`]: "Upload one PNG, JPEG or WebP image, up to 5 MB." }) : next());
+  }, async (req, res) => {
+    const image = await normalizeLetterMark(req.file, req.params.kind);
+    await persistLetterImage(db, image, req.admin._id);
     res.status(201).json(certificationResponse(image));
   });
   router.get("/letters/certifications/:imageId", ...guard(), async (req, res) => {
     res.set("Cache-Control", "private, no-store").json(certificationResponse(await certificationImage(db, req.params.imageId)));
   });
+  router.get("/letters/images/:imageId", ...guard(), async (req, res) => {
+    res.set("Cache-Control", "private, no-store").json(certificationResponse(await letterImage(db, req.params.imageId)));
+  });
 
   router.get("/letters/settings", ...guard(), async (req, res) => {
     const record = await settings();
-    res.json({ company: { ...record.company, certificationImageId: record.company.certificationImageId || defaultCertificationImageId }, version: record.version, permissions: staffAccess(req.admin, config) });
+    res.json({ company: { ...record.company, certificationImageId: record.company.certificationImageId || defaultCertificationImageId, signatureImageId: record.company.signatureImageId || "", stampImageId: record.company.stampImageId || "" }, version: record.version, permissions: staffAccess(req.admin, config) });
   });
   router.put("/letters/settings", ...guard("edit"), async (req, res) => {
     const { company, errors } = validateCompany(req.body?.company);
@@ -46,6 +58,11 @@ export function registerLetterRoutes({ management, db, requireAdmin, config }) {
     if (Object.keys(errors).length) return validationError(res, errors);
     company.certificationImageId ??= (await settings()).company.certificationImageId || defaultCertificationImageId;
     await certificationImage(db, company.certificationImageId);
+    const currentCompany = (await settings()).company;
+    for (const key of ["signatureImageId", "stampImageId"]) {
+      company[key] ??= currentCompany[key] || "";
+      if (company[key]) await letterImage(db, company[key], `company.${key}`);
+    }
     const fields = { company, updatedAt: new Date(), updatedBy: req.admin._id };
     try {
       if (req.body.version === 0) await db.collection("employment_letter_settings").insertOne({ _id: "company", ...fields, version: 1 });
@@ -83,10 +100,22 @@ export function registerLetterRoutes({ management, db, requireAdmin, config }) {
     if (!Object.keys(result.errors).length) {
       result.fields.company.certificationImageId ??= current?.company.certificationImageId || (await settings()).company.certificationImageId || defaultCertificationImageId;
       await certificationImage(db, result.fields.company.certificationImageId);
+      const currentCompany = (await settings()).company;
+      for (const key of ["signatureImageId", "stampImageId"]) {
+        result.fields.company[key] ??= current?.company[key] || currentCompany[key] || "";
+        if (result.fields.company[key]) await letterImage(db, result.fields.company[key], `company.${key}`);
+      }
     }
     return { ...result, fields: { ...result.fields, staffId } };
   }
-  const renderPdf = async (letter, options) => employmentLetterPdf(letter, { ...options, certification: await certificationImage(db, letter.company.certificationImageId) });
+  const renderPdf = async (letter, options) => {
+    const [certification, signature, stamp] = await Promise.all([
+      certificationImage(db, letter.company.certificationImageId),
+      letter.company.signatureImageId ? letterImage(db, letter.company.signatureImageId, "company.signatureImageId") : null,
+      letter.company.stampImageId ? letterImage(db, letter.company.stampImageId, "company.stampImageId") : null,
+    ]);
+    return employmentLetterPdf(letter, { ...options, certification, signature, stamp });
+  };
   const sendPdf = (res, pdf, number, attachment = false) => res.set({ "Content-Type": "application/pdf", "Content-Disposition": `${attachment ? "attachment" : "inline"}; filename="${number.replaceAll("/", "-")}.pdf"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" }).send(pdf);
 
   router.post("/letters/preview", ...editorGuard, ...guard("export"), pdfLimit, async (req, res) => {

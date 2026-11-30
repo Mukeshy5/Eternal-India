@@ -84,7 +84,17 @@
 .letter-signature { margin-top: 40px; font-size: 11px; }
 .letter-signature p { margin: 2px 0; }
 .letter-signature strong { display: block; margin-top: 34px; }
-.letter-acceptance { margin-top: 35px; font-size: 10px; }
+.letter-acceptance { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 30px; margin-top: 35px; padding-top: 15px; font-size: 10px; break-inside: avoid; }
+.letter-acceptance > div > strong { display: block; min-height: 18px; color: #344c53; }
+.letter-acceptance-lines { display: grid; grid-template-columns: 54px minmax(0, 1fr); align-items: end; column-gap: 8px; row-gap: 13px; margin-top: 23px; color: #667780; }
+.letter-acceptance-lines i, .letter-company-signing-line { display: block; min-height: 14px; border-bottom: 1px solid #71817f; }
+.letter-company-signing-images { display: flex; align-items: end; justify-content: space-between; gap: 8px; height: 45px; margin-top: 5px; }
+.letter-company-mark-image { display: block; object-fit: contain; }
+.letter-company-signature-image { max-width: 62%; max-height: 39px; }
+.letter-company-stamp-image { max-width: 43px; max-height: 43px; }
+.letter-company-signing-line { min-height: 1px; }
+.letter-acceptance-company > span { display: block; margin-top: 6px; color: #667780; font-size: 9px; }
+.letter-company-mark-status { color: #738196; font-size: 9px; }
 .letter-document-footer { flex-shrink: 0; border-top: 1px solid #a4b7af; margin-top: 28px; padding-top: 10px; font-size: 9px; text-align: center; color: #6c7c81; break-inside: avoid; }
 .letter-certification-heading { font-size: 8px; letter-spacing: .16em; text-transform: uppercase; margin-bottom: 8px; }
 .letter-certification-image { display: flex; justify-content: center; align-items: center; min-height: 66px; width: 100%; color: #738196; font-size: 10px; line-height: 1.6; text-align: center; }
@@ -95,6 +105,12 @@
 .letter-certification-settings > strong { font-size: 12px; }
 .letter-certification-settings .letter-certification-image { margin: 12px 0; }
 .letter-certification-settings .letter-field { margin-bottom: 0; }
+.letter-mark-settings { margin: 20px 0; padding: 16px; border: 1px solid #dfe8e3; border-radius: 9px; background: #fafcfb; }
+.letter-mark-settings > strong { font-size: 12px; }
+.letter-mark-slot { min-width: 0; }
+.letter-mark-slot .letter-field { margin-bottom: 0; }
+.letter-mark-preview { display: flex; align-items: center; justify-content: center; min-height: 58px; margin: 9px 0; padding: 6px; border: 1px dashed #dce5e4; border-radius: 7px; background: white; }
+.letter-mark-preview .letter-company-mark-image { max-width: 100%; max-height: 48px; }
 .letter-detail > .letter-paper { max-width: 794px; margin: 25px auto; padding: clamp(24px, 5vw, 62px); }
 .letter-detail-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 20px; gap: 16px; }
 .letter-detail-toolbar strong { font-size: 14px; }
@@ -144,7 +160,12 @@
   .letter-reference { padding-bottom: 8px; }
   .letter-facts { margin: 12px 0 16px; padding: 8px 11px; }
   .letter-body { margin: 12px 0; }
-  .letter-acceptance { margin-top: 24px; break-inside: avoid; }
+  .letter-acceptance { margin-top: 24px; padding-top: 10px; gap: 24px; break-inside: avoid; }
+  .letter-acceptance-lines { margin-top: 17px; row-gap: 10px; }
+  .letter-company-signing-images { height: 38px; }
+  .letter-company-signature-image { max-height: 33px; }
+  .letter-company-stamp-image { max-width: 38px; max-height: 38px; }
+  .letter-mark-settings { break-inside: avoid; }
   .letter-document-footer { margin-top: 14px; padding-top: 7px; }
   .letter-certification-heading { margin-bottom: 5px; }
   .letter-certification-image { min-height: 48px; }

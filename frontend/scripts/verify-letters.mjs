@@ -66,15 +66,24 @@ export async function verifyLetters(vite) {
     Object.defineProperty(certificationInput, "files", { configurable: true, value: [certificationFile] });
     await act(async () => certificationInput.dispatchEvent(new testWindow.Event("change", { bubbles: true })));
     await waitFor(async () => await db.collection("employment_letter_images").countDocuments() === 1 && !container.querySelector(".letter-editor fieldset").disabled, "certification uploaded to MongoDB");
+    for (const kind of ["signature", "stamp"]) {
+      const markInput = container.querySelector(`input[name="${kind}"]`); assert.ok(markInput);
+      Object.defineProperty(markInput, "files", { configurable: true, value: [certificationFile] });
+      await act(async () => markInput.dispatchEvent(new testWindow.Event("change", { bubbles: true })));
+      await waitFor(async () => await db.collection("employment_letter_images").countDocuments() === 2 && !container.querySelector(".letter-editor fieldset").disabled, `${kind} image uploaded to MongoDB`);
+    }
     await click("Save company details for future letters");
     await waitFor(() => container.textContent.includes("Company details saved for future letters"), "shared company certification setting saved");
-    const savedCompany = await db.collection("employment_letter_settings").findOne({ _id: "company" }); assert.match(savedCompany.company.certificationImageId, /^[a-f0-9]{64}$/);
+    const savedCompany = await db.collection("employment_letter_settings").findOne({ _id: "company" }); assert.match(savedCompany.company.certificationImageId, /^[a-f0-9]{64}$/); assert.match(savedCompany.company.signatureImageId, /^[a-f0-9]{64}$/); assert.match(savedCompany.company.stampImageId, /^[a-f0-9]{64}$/);
     await waitFor(() => container.querySelector(".letter-employee-results button"), "employee list from API");
     await act(async () => container.querySelector(".letter-employee-results button").click());
-    await waitFor(() => container.querySelector('[name="salary"]').value === "45000.75", "employee salary and joining date dynamically fetched");
-    assert.equal(container.querySelector('[name="joiningDate"]').value, "2025-01-01"); assert.ok(container.querySelector(".letter-paper").textContent.includes(person.employeeId));
-    assert.ok(container.querySelector('[name="salary"]')); assert.doesNotMatch(container.querySelector(".letter-paper").textContent, /gross salary|45,000/i);
-    await act(async () => { type("terms", "UI agreed terms: 30 days notice."); type("content", "Dear Letter UI Employee,\n\nThis is the edited joining letter body."); });
+    await waitFor(() => container.querySelector('[name="joiningDate"]')?.value === "2025-01-01", "employee joining date dynamically fetched");
+    assert.ok(container.querySelector(".letter-paper").textContent.includes(person.employeeId));
+    assert.doesNotMatch(container.querySelector(".letter-paper").textContent, /Issue date:/);
+    assert.ok(container.querySelector(".letter-acceptance-employee").textContent.includes("Employee acceptance"));
+    await waitFor(() => container.querySelector(".letter-company-signature-image")?.getAttribute("src")?.startsWith("data:image/png;base64,") && container.querySelector(".letter-company-stamp-image")?.getAttribute("src")?.startsWith("data:image/png;base64,"), "joining-letter acceptance includes saved signature and stamp");
+    assert.doesNotMatch(container.querySelector(".letter-paper").textContent, /gross salary|45,000/i);
+    await act(async () => type("content", "Dear Letter UI Employee,\n\nThis is the edited joining letter body."));
     await click("Preview PDF");
     await waitFor(() => testWindow.document.querySelector(".letter-pdf-dialog iframe"), "backend draft PDF preview");
     assert.equal(await db.collection("employment_letters").countDocuments(), 0);
@@ -97,7 +106,7 @@ export async function verifyLetters(vite) {
     await waitFor(() => ![...container.querySelectorAll("button")].find((item) => item.textContent === "+ Create experience letter")?.disabled, "experience defaults"); await click("+ Create experience letter");
     await waitFor(() => container.querySelector(".letter-employee-results button"), "experience employee selector"); await act(async () => container.querySelector(".letter-employee-results button").click());
     await waitFor(() => container.querySelector(".letter-selected-employee"), "experience employee auto-filled");
-    await act(async () => { type("issueDate", "2026-11-14"); type("lastWorkingDate", "2026-10-31"); type("responsibilities", "Guest service and itinerary management."); type("performance", "Professional, dependable performance throughout employment."); });
+    await act(async () => { type("issueDate", "2026-11-14"); type("lastWorkingDate", "2026-10-31"); });
     assert.ok([...container.querySelectorAll(".letter-editor input[readonly]")].some((field) => field.value === "1 year, 10 months"));
     assert.doesNotMatch(container.querySelector(".letter-paper").textContent, /employment duration|1 year, 10 months/i); await submit();
     await waitFor(async () => await db.collection("employment_letters").countDocuments() === 2 && !!container.querySelector(".letter-detail"), "experience letter saved");
@@ -106,9 +115,9 @@ export async function verifyLetters(vite) {
     await render("admin"); await waitFor(() => container.querySelector(".letter-table")?.textContent.includes(joining.letterNumber), "Admin Panel shares Technical Panel letter history");
     await click("Edit"); await waitFor(() => container.querySelector(".letter-editor"), "load saved letter for editing");
     await waitFor(() => container.querySelector(".letter-document-footer img"), "Admin Panel shares saved company certification");
-    await act(async () => type("terms", "Updated in Admin Panel.")); await submit();
+    await act(async () => type("content", "Updated in Admin Panel.")); await submit();
     await waitFor(async () => (await db.collection("employment_letters").findOne({ type: "joining" })).version === 2 && !!container.querySelector(".letter-detail"), "admin amendment persisted");
-    const updated = await db.collection("employment_letters").findOne({ type: "joining" }); assert.equal(updated.letterNumber, joining.letterNumber); assert.notEqual(updated.pdfSha256, joining.pdfSha256); joining = updated;
+    const updated = await db.collection("employment_letters").findOne({ type: "joining" }); assert.equal(updated.letterNumber, joining.letterNumber); assert.equal(updated.content, "Updated in Admin Panel."); assert.notEqual(updated.pdfSha256, joining.pdfSha256); joining = updated;
     await click("Delete", container.querySelector(".letter-detail-toolbar")); await waitFor(async () => await db.collection("employment_letters").countDocuments({ type: "joining" }) === 0 && container.textContent.includes("Your letter archive starts here"), "letter and PDF permanently deleted");
     await render("technical", "experience"); await waitFor(() => container.querySelector(".letter-table"), "experience history survives navigation and panel changes");
     await act(async () => type("letterSearch", "no-such-person")); await waitFor(() => container.textContent.includes("No matching letters"), "server search");

@@ -3,6 +3,8 @@ export async function ensureLetterModels(db) {
   const text = { bsonType: "string" }, date = { bsonType: "date" };
   const company = { bsonType: "object", required: ["name", "address", "phone", "website", "signatory", "signatoryTitle"], properties: Object.fromEntries(["name", "address", "phone", "website", "signatory", "signatoryTitle"].map((key) => [key, { ...text, maxLength: key === "address" ? 600 : 200 }])) };
   company.properties.certificationImageId = { ...text, maxLength: 64 };
+  company.properties.signatureImageId = { ...text, maxLength: 64 };
+  company.properties.stampImageId = { ...text, maxLength: 64 };
   const schemas = {
     [letterCollection]: {
       bsonType: "object", required: ["type", "staffId", "employee", "company", "joiningDate", "issueDate", "letterNumber", "content", "terms", "responsibilities", "performance", "pdf", "pdfSha256", "requestKey", "payloadHash", "version", "createdAt", "updatedAt", "createdBy", "updatedBy"],

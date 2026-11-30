@@ -14,6 +14,12 @@ export function validateCompany(value) {
     if (typeof value.certificationImageId !== "string" || value.certificationImageId !== defaultCertificationImageId && !/^[a-f0-9]{64}$/.test(value.certificationImageId)) errors["company.certificationImageId"] = "Choose a saved company certification image.";
     else company.certificationImageId = value.certificationImageId;
   }
+  for (const key of ["signatureImageId", "stampImageId"]) {
+    if (value?.[key] !== undefined) {
+      if (typeof value[key] !== "string" || value[key] !== "" && !/^[a-f0-9]{64}$/.test(value[key])) errors[`company.${key}`] = "Choose a saved company image or leave this blank.";
+      else company[key] = value[key];
+    }
+  }
   return { company, errors };
 }
 

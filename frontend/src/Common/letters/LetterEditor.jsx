@@ -5,6 +5,7 @@ import { defaultLetterContent, employmentDuration, letterTypes } from "../../../
 import { usePanelNavigationGuard } from "../panel/PanelNavigationContext";
 import LetterDocument from "./LetterDocument";
 import LetterCertification from "./LetterCertification";
+import LetterMark from "./LetterMark";
 
 function Field({ label, error, children, wide }) {
   return <label className={`letter-field${wide ? " letter-field-wide" : ""}`}><span>{label}</span>{children}{error && <small role="alert">{error}</small>}</label>;
@@ -28,7 +29,7 @@ function EmployeePicker({ apiBase, onSelect, onError, disabled }) {
 }
 
 export default function LetterEditor({ type, record, company, apiBase, busy, errors, canExport, canSaveCompany, onError, onSave, onPreview, onCancel, onSaveCompany }) {
-  const [initial] = useState(() => record ? { ...record, company: { ...record.company, certificationImageId: record.company.certificationImageId || company.certificationImageId }, salary: String(record.salaryPaise / 100), requestKey: undefined } : {
+  const [initial] = useState(() => record ? { ...record, company: { ...record.company, certificationImageId: record.company.certificationImageId || company.certificationImageId, signatureImageId: record.company.signatureImageId ?? company.signatureImageId ?? "", stampImageId: record.company.stampImageId ?? company.stampImageId ?? "" }, salary: String(record.salaryPaise / 100), requestKey: undefined } : {
     type, staffId: "", employee: null, company: { ...company }, issueDate: indiaDate(), joiningDate: "", lastWorkingDate: "", salary: "", salaryPeriod: "month", content: "", terms: "", responsibilities: "", performance: "", requestKey: crypto.randomUUID(),
   });
   const [values, setValues] = useState(initial), [selecting, setSelecting] = useState(false), [uploading, setUploading] = useState(false), [customContent, setCustomContent] = useState(!!record && record.content !== defaultLetterContent(record));
@@ -61,6 +62,18 @@ export default function LetterEditor({ type, record, company, apiBase, busy, err
     } catch (error) { if (!controller.signal.aborted) onError(error); }
     finally { if (alive.current && !controller.signal.aborted) setUploading(false); }
   }
+  async function uploadCompanyMark(event, kind) {
+    const file = event.target.files?.[0]; event.target.value = "";
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { onError(new Error("Upload a signature or stamp image up to 5 MB.")); return; }
+    employeeRequest.current?.abort(); const controller = new AbortController(); employeeRequest.current = controller; setUploading(true);
+    try {
+      const body = new FormData(); body.append("mark", file);
+      const result = await api(`${apiBase}/letters/marks/${kind}`, { method: "POST", body, signal: controller.signal });
+      if (!controller.signal.aborted) setValues((current) => ({ ...current, company: { ...current.company, [`${kind}ImageId`]: result.imageId } }));
+    } catch (error) { if (!controller.signal.aborted) onError(error); }
+    finally { if (alive.current && !controller.signal.aborted) setUploading(false); }
+  }
   return <div className="letter-compose"><form className="letter-editor letter-card" aria-label={`${record ? "Edit" : "Generate"} ${letterTypes[type]}`} onSubmit={(event) => { event.preventDefault(); onSave(payload); }}>
     <div className="letter-card-heading"><div><span className="letter-eyebrow">{record ? record.letterNumber : "NEW DOCUMENT"}</span><h2>{record ? "Edit letter" : "Create a letter"}</h2></div><button type="button" onClick={cancel} disabled={busy || selecting || uploading}>Back to history</button></div>
     <fieldset disabled={busy || selecting || uploading}>
@@ -77,6 +90,10 @@ export default function LetterEditor({ type, record, company, apiBase, busy, err
       <h3><span>03</span> Company details</h3>
       <p className="letter-hint">Company name and letterhead identity are applied from the saved company profile.</p>
       <div className="letter-form-grid">{[["address", "Company address", true, 600], ["phone", "Company phone", false, 200], ["website", "Website", false, 200]].map(([key, label, required, maxLength]) => <Field key={key} label={label} error={errors[`company.${key}`]} wide={key === "address"}>{key === "address" ? <textarea name={`company.${key}`} rows={3} required={required} maxLength={maxLength} value={values.company[key]} onChange={(event) => change("company", { ...values.company, [key]: event.target.value })} /> : <input name={`company.${key}`} required={required} maxLength={maxLength} value={values.company[key]} onChange={(event) => change("company", { ...values.company, [key]: event.target.value })} />}</Field>)}</div>
+      <div className="letter-mark-settings"><strong>Joining-letter signature and stamp</strong><p className="letter-hint">Optional images appear beside the company authorization in joining letters. PNG, JPEG or WebP, up to 5 MB.</p><div className="letter-form-grid">{[["signature", "Authorized signature"], ["stamp", "Company stamp"]].map(([kind, label]) => {
+        const key = `${kind}ImageId`, currentId = values.company[key] || "";
+        return <div className="letter-mark-slot" key={kind}>{canSaveCompany ? <Field label={uploading ? `Uploading ${label.toLowerCase()}…` : `Upload ${label.toLowerCase()}`} error={errors[`company.${key}`]}><input type="file" name={kind} accept="image/png,image/jpeg,image/webp" onChange={(event) => uploadCompanyMark(event, kind)} /></Field> : <p className="letter-hint">{label} from company defaults</p>}{currentId && <div className="letter-mark-preview"><LetterMark imageId={currentId} apiBase={apiBase} alt={label} /></div>}{canSaveCompany && currentId !== (company[key] || "") && company[key] && <button type="button" className="letter-text-button" onClick={() => change("company", { ...values.company, [key]: company[key] })}>Use current company {kind}</button>}{canSaveCompany && currentId && <button type="button" className="letter-text-button" onClick={() => change("company", { ...values.company, [key]: "" })}>Remove {kind} from this letter</button>}</div>;
+      })}</div></div>
       <div className="letter-certification-settings"><strong>Company certification</strong><LetterCertification imageId={values.company.certificationImageId} apiBase={apiBase} />{canSaveCompany && <Field label={uploading ? "Uploading certification…" : "Upload certification image"} error={errors["company.certificationImageId"]}><input type="file" name="certification" accept="image/png,image/jpeg,image/webp" onChange={uploadCertification} /></Field>}<p className="letter-hint">The same image is used in both letter footers. PNG, JPEG or WebP, up to 5 MB. Save company details to use it for future letters in both panels.</p></div>
       {canSaveCompany && <>{company.certificationImageId && company.certificationImageId !== values.company.certificationImageId && <button type="button" className="letter-text-button" onClick={() => change("company", { ...values.company, certificationImageId: company.certificationImageId })}>Use current company certification</button>}<button type="button" className="letter-text-button" onClick={() => onSaveCompany(values.company)}>Save company details for future letters</button></>}
       <h3><span>04</span> Letter content</h3><p className="letter-hint">Review and edit the wording before generation. Employment details also appear in the letter summary.</p>

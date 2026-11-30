@@ -5,7 +5,7 @@ export const letterTypes = { joining: "Joining Letter", experience: "Experience 
 export const letterCompany = {
   name: voucherCompany.name, address: voucherCompany.address, phone: voucherCompany.phone,
   website: voucherCompany.website, signatory: "Authorised Signatory", signatoryTitle: "Human Resources",
-  certificationImageId: defaultCertificationImageId,
+  certificationImageId: defaultCertificationImageId, signatureImageId: "", stampImageId: "",
 };
 export const letterDate = formatVoucherDate;
 export const letterMoney = formatVoucherMoney;

@@ -31,7 +31,7 @@ test("letter validation, precise money and inclusive calendar durations", () => 
   assert.equal(employmentDuration("2026-01-01", "2026-01-01"), "1 day");
   assert.equal(employmentDuration("2026-01-02", "2026-01-01"), "");
   const valid = validateLetter(input, employee); assert.deepEqual(valid.errors, {}); assert.equal(valid.fields.salaryPaise, 5000050); assert.ok(valid.fields.content.includes(employee.employeeId));
-  for (const patch of [{ joiningDate: "2026-02-30" }, { salary: "1.001" }, { salary: -1 }, { type: ["joining"] }, { company: { ...letterCompany, name: "<script>" } }, { company: { ...letterCompany, certificationImageId: "https://invalid.example/cert.png" } }, { content: "x".repeat(16001) }]) assert.ok(Object.keys(validateLetter({ ...input, ...patch }, employee).errors).length);
+  for (const patch of [{ joiningDate: "2026-02-30" }, { salary: "1.001" }, { salary: -1 }, { type: ["joining"] }, { company: { ...letterCompany, name: "<script>" } }, { company: { ...letterCompany, certificationImageId: "https://invalid.example/cert.png" } }, { company: { ...letterCompany, signatureImageId: "https://invalid.example/signature.png" } }, { company: { ...letterCompany, stampImageId: "https://invalid.example/stamp.png" } }, { content: "x".repeat(16001) }]) assert.ok(Object.keys(validateLetter({ ...input, ...patch }, employee).errors).length);
   assert.ok(validateLetter({ ...input, type: "experience", lastWorkingDate: "2024-12-31" }, employee).errors.lastWorkingDate);
   assert.ok(validateLetter({ ...input, type: "experience", lastWorkingDate: "2026-11-15", responsibilities: "Work", performance: "Good" }, employee).errors.issueDate);
 });
@@ -55,11 +55,12 @@ test("letters use real MongoDB, shared authenticated APIs and permanent atomic P
   }
   try {
     await t.test("authentication and scoped staff permissions protect every letter action", async () => {
-      for (const panel of ["admin", "technical"]) for (const path of ["letters", "letters/settings", "letters/employees", `letters/certifications/${defaultCertificationImageId}`, `letters/${new ObjectId()}/pdf`]) assert.equal((await request(`/${panel}/${path}`)).status, 401);
+      for (const panel of ["admin", "technical"]) for (const path of ["letters", "letters/settings", "letters/employees", `letters/certifications/${defaultCertificationImageId}`, `letters/images/${defaultCertificationImageId}`, `letters/${new ObjectId()}/pdf`]) assert.equal((await request(`/${panel}/${path}`)).status, 401);
       cookie = await login(config.adminEmail); viewerCookie = await login(viewer.email, "technical");
       assert.equal((await request("/technical/letters", { sessionCookie: viewerCookie })).status, 200);
       assert.equal((await request("/admin/letters", { sessionCookie: viewerCookie })).status, 403);
       assert.equal((await request("/technical/letters/certifications", { method: "POST", form: new FormData(), sessionCookie: viewerCookie })).status, 403);
+      assert.equal((await request("/technical/letters/marks/signature", { method: "POST", form: new FormData(), sessionCookie: viewerCookie })).status, 403);
       for (const [path, method] of [["letters", "POST"], ["letters/preview", "POST"], ["letters/settings", "PUT"], [`letters/${new ObjectId()}`, "PATCH"], [`letters/${new ObjectId()}`, "DELETE"], [`letters/${new ObjectId()}/pdf`, "GET"]]) assert.equal((await request(`/technical/${path}`, { method, ...(method !== "GET" ? { body: {} } : {}), sessionCookie: viewerCookie })).status, 403);
       const form = new FormData();
       for (const [key, value] of Object.entries({ name: employee.name, email: "letter-staff@example.com", phone: "9876543234", designation: employee.designation, department: employee.department, status: "active", joiningDate: input.joiningDate, salary: input.salary })) form.append(key, value);
@@ -85,10 +86,19 @@ test("letters use real MongoDB, shared authenticated APIs and permanent atomic P
       const image = await response.json(); assert.match(image.imageId, /^[a-f0-9]{64}$/);
       const stored = await db.collection("employment_letter_images").findOne({ _id: image.imageId }); assert.ok(stored.bytes); assert.equal(stored.width, 1640);
       assert.equal((await (await request(`/admin/letters/certifications/${image.imageId}`)).json()).dataUrl, image.dataUrl);
+      const uploadMark = async (kind) => {
+        const form = new FormData(); form.append("mark", new Blob([bytes], { type: "image/png" }), `${kind}.png`);
+        const reply = await request(`/admin/letters/marks/${kind}`, { method: "POST", form }); assert.equal(reply.status, 201, await reply.clone().text()); return reply.json();
+      };
+      const [signature, stamp] = await Promise.all([uploadMark("signature"), uploadMark("stamp")]);
+      assert.equal(signature.imageId, stamp.imageId, "identical company marks are stored once");
+      const markRecord = await db.collection("employment_letter_images").findOne({ _id: signature.imageId }); assert.ok(markRecord.width <= 800); assert.ok(markRecord.height <= 420);
+      assert.equal((await (await request(`/technical/letters/images/${signature.imageId}`)).json()).imageId, signature.imageId);
       const settings = await (await request("/admin/letters/settings")).json();
-      configuredCompany = { ...settings.company, certificationImageId: image.imageId };
+      configuredCompany = { ...settings.company, certificationImageId: image.imageId, signatureImageId: signature.imageId, stampImageId: stamp.imageId };
       assert.equal((await request("/technical/letters/settings", { method: "PUT", body: { company: configuredCompany, version: settings.version } })).status, 200);
       assert.equal((await (await request("/admin/letters/settings")).json()).company.certificationImageId, image.imageId);
+      assert.equal((await (await request("/admin/letters/settings")).json()).company.signatureImageId, signature.imageId);
       const invalid = new FormData(); invalid.append("certification", new Blob(["broken image"], { type: "image/png" }), "bad.png");
       assert.equal((await request("/admin/letters/certifications", { method: "POST", form: invalid })).status, 400);
       const oversized = new FormData(); oversized.append("certification", new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: "image/png" }), "oversized.png");
@@ -104,6 +114,7 @@ test("letters use real MongoDB, shared authenticated APIs and permanent atomic P
       const response = await request("/admin/letters", { method: "POST", body: draft }); assert.equal(response.status, 201, await response.clone().text()); joining = (await response.json()).letter;
       assert.match(joining.letterNumber, /^EI\/JL\/2026\/000001$/); assert.equal(joining.employee.name, person.name); assert.equal(joining.pdf, undefined); assert.equal(joining.requestKey, undefined);
       assert.equal(joining.company.certificationImageId, configuredCompany.certificationImageId);
+      assert.equal(joining.company.signatureImageId, configuredCompany.signatureImageId); assert.equal(joining.company.stampImageId, configuredCompany.stampImageId);
       assert.equal((await (await request("/technical/letters?type=joining")).json()).letters[0]._id, joining._id);
       const retry = await request("/technical/letters", { method: "POST", body: draft }); assert.equal(retry.status, 200); assert.equal((await retry.json()).letter._id, joining._id);
       assert.equal((await request("/admin/letters", { method: "POST", body: { ...draft, terms: "Changed retry" } })).status, 409);
@@ -112,6 +123,7 @@ test("letters use real MongoDB, shared authenticated APIs and permanent atomic P
       const pdf = Buffer.from(await file.arrayBuffer()); assert.match(pdf.toString("latin1"), /^%PDF-/); assert.ok(pdf.includes(Buffer.from("/ToUnicode"))); assert.ok(pdf.includes(Buffer.from("/Subtype /Image")));
       assert.equal((pdf.toString("latin1").match(/\/Type \/Page\b/g) || []).length, 1, "A standard joining letter fits one A4 page without footer-only pages");
       assert.match(pdf.toString("latin1"), /\/Width 1640/); assert.match(pdf.toString("latin1"), /\/Height 210/);
+      assert.match(pdf.toString("latin1"), /\/Width 800/);
       assert.equal(createHash("sha256").update(pdf).digest("hex"), joining.pdfSha256); await persistQa(pdf, "joining-letter.pdf");
       const stored = await db.collection("employment_letters").findOne({ _id: new ObjectId(joining._id) }); assert.ok(stored.pdf); assert.equal(stored.version, 1);
     });
