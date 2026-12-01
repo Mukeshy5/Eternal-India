@@ -31,6 +31,7 @@ export const voucherLogoOptions = Object.freeze([
   { value: "joy_vacation", label: "Joy Vacation" },
 ]);
 export const validVoucherLogoKey = (value) => voucherLogoOptions.some((option) => option.value === value);
+export const voucherWebsite = (logoKey) => logoKey === "joy_vacation" ? "https://www.joy-vacation.com" : "https://www.eternal-india.com";
 export const mealPlans = { CP: "Breakfast Only", MAP: "Breakfast + Dinner", AP: "Breakfast + Lunch + Dinner" };
 export const mealPlanLabel = (value) => Object.hasOwn(mealPlans, value || "") ? `${value} - ${mealPlans[value]}` : "Not recorded";
 export const voucherOffice = (voucher) => voucher?.officeAddress || { name: voucherCompany.name, address: voucherCompany.address, phone: voucherCompany.phone };

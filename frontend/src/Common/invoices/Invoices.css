@@ -70,6 +70,7 @@
 .invoice-document h2 { color: #71314f; font-size: 25px; letter-spacing: 1px; }
 .invoice-document .invoice-company { color: #71314f; font-weight: bold; padding: 13px 0; border-bottom: 1px solid #b89358; margin-bottom: 22px; display: flex; flex-direction: column; gap: 3px; }
 .invoice-document .invoice-company-address { color: #728097; font-size: 10px; font-weight: 400; white-space: pre-wrap; }
+.invoice-document .invoice-company-website { color: #728097; font-size: 9px; font-weight: 400; }
 .invoice-document h3 { font-size: 10px; color: #71314f; margin: 0 0 7px; letter-spacing: .04em; }
 .invoice-recipient { margin-bottom: 24px; }
 .invoice-recipient > strong { font-size: 15px; }

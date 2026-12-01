@@ -126,6 +126,8 @@ export async function verifyVoucher(server) {
     assert.equal(creates, 1);
     assert.equal(vouchers[0].logoKey, "joy_vacation");
     const document = container.querySelector(".billing-document");
+    assert.ok(document.querySelector(".billing-signature img").src.includes("Joy%20Vacation%20Stamp"), "Joy Vacation selection uses its matching stamp");
+    assert.ok(document.textContent.includes("https://www.joy-vacation.com"), "Joy Vacation website appears in the header and footer");
     assert.doesNotMatch(document.textContent, /ETERNAL INDIA|JOURNEY VOUCHER|Base price|Total amount|118\.12|GST \(/, "guest document omits headings and internal pricing");
     assert.ok(document.querySelector(".billing-document-brand").textContent.includes(gst.gstNumber), "GST number appears in the centered company header");
     assert.equal(document.querySelector(".billing-document-hotel h2").textContent, hotel.name);

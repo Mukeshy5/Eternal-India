@@ -4,7 +4,7 @@ import { usePanelNavigationGuard } from "./panel/PanelNavigationContext";
 import { calculateVoucherPrice, mealPlans, voucherLogoOptions, voucherOffice, voucherStatuses } from "../../../shared/voucherBilling.js";
 import { money, todayInIndia, vouchersChanged } from "./voucherClient";
 import eternalIndiaLogo from "../assets/logo.webp";
-import joyVacationLogo from "../assets/JoyVacation/Joy Vacation logo.png";
+import joyVacationLogo from "../assets/bill logo/Joy Vacation logo.png";
 const blankForm = () => ({ guestName: "", hotelId: "", gstId: "", officeAddressId: "", mealPlan: "", voucherDate: todayInIndia(), requirement: "", checkInDate: "", checkOutDate: "", arrivalDate: "", arrivalPlace: "", departureDate: "", departurePlace: "", basePrice: "", status: "confirmed", logoKey: "eternal_india" });
 const formFrom = (v) => Object.fromEntries(Object.keys(blankForm()).map((key) => [key, key === "basePrice" ? (v.pricing.basePaise / 100).toFixed(2) : key === "logoKey" ? (v.logoKey || "eternal_india") : v[key] ?? ""]));
 export default function VoucherEditor({ apiBase, voucher, onSaved, onCancel, onUnauthorized }) {

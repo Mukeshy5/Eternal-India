@@ -53,6 +53,8 @@ try {
   assert.ok(container.querySelector("output").textContent.includes("15,000.00"), "the entered total does not multiply by the person count");
   assert.ok(container.querySelector(".invoice-letterhead img").src.includes("Joy"), "Joy Vacation logo changes the live invoice preview");
   assert.ok(container.querySelector(".invoice-document-watermark").src.includes("Joy"), "Joy Vacation logo changes the live invoice watermark");
+  assert.ok(container.querySelector(".invoice-signature img").src.includes("Joy%20Vacation%20Stamp"), "Joy Vacation selection uses its matching stamp");
+  assert.ok(container.querySelector(".invoice-document").textContent.includes("https://www.joy-vacation.com"), "Joy Vacation website appears in the printout");
   assert.ok(container.querySelector(".invoice-document").textContent.includes("921020029366590")); assert.ok(container.querySelector(".invoice-qr img").src.includes("payment-QR.png")); assert.doesNotMatch(container.querySelector(".invoice-document").textContent, /PVT\.? LTD|Pvt\.? Ltd|Private|Limited/);
   assert.ok(container.querySelector(".invoice-company-address").textContent.includes("Invoice UI Office, New Delhi")); assert.ok(container.querySelector(".invoice-bank").textContent.includes("Invoice Bank Branch, Dwarka")); assert.ok(container.querySelector(".invoice-document").textContent.includes("07ABCDE1234F1Z5"));
   await submit(); await waitFor(() => container.querySelector(".invoice-detail") && !container.querySelector(".invoice-detail button").disabled, "invoice saved through UI");

@@ -1,18 +1,20 @@
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import { fileURLToPath } from "node:url";
-import { invoiceCompany, bankLabels, invoiceDateLabel, invoiceMoney } from "../../shared/invoices.js";
+import { invoiceBrandName, bankLabels, invoiceDateLabel, invoiceMoney, invoiceNotesForBrand, invoiceWebsite } from "../../shared/invoices.js";
 
 const font = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
 const qr = fileURLToPath(new URL("../../frontend/src/assets/paymentpng/payment-QR.png", import.meta.url));
 const logoPath = fileURLToPath(new URL("../../frontend/src/assets/logo.webp", import.meta.url));
-const joyVacationLogoPath = fileURLToPath(new URL("../../frontend/src/assets/JoyVacation/Joy Vacation logo.png", import.meta.url));
-const stampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Stamp and Signature.png", import.meta.url));
+const joyVacationLogoPath = fileURLToPath(new URL("../../frontend/src/assets/bill logo/Joy Vacation logo.png", import.meta.url));
+const eternalIndiaStampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Eternal India Stamp .png", import.meta.url));
+const joyVacationStampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Joy Vacation Stamp.png", import.meta.url));
 const assetCache = new Map();
 async function invoiceAssets(logoKey) {
   if (!assetCache.has(logoKey)) {
     const selectedLogoPath = logoKey === "joy_vacation" ? joyVacationLogoPath : logoPath;
-    assetCache.set(logoKey, Promise.all([sharp(selectedLogoPath).png().toBuffer(), sharp(qr).png().toBuffer(), sharp(stampPath).png().toBuffer()]).catch((error) => { assetCache.delete(logoKey); throw error; }));
+    const selectedStampPath = logoKey === "joy_vacation" ? joyVacationStampPath : eternalIndiaStampPath;
+    assetCache.set(logoKey, Promise.all([sharp(selectedLogoPath).png().toBuffer(), sharp(qr).png().toBuffer(), sharp(selectedStampPath).png().toBuffer()]).catch((error) => { assetCache.delete(logoKey); throw error; }));
   }
   return assetCache.get(logoKey);
 }
@@ -20,9 +22,9 @@ async function invoiceAssets(logoKey) {
 // All layout dimensions are in points. PDFKit flows long client details and notes
 // between the reserved, repeated letterhead and footer on subsequent A4 pages.
 export async function invoicePdf(invoice) {
-  const [logo, paymentQr, stamp] = await invoiceAssets(invoice.logoKey);
+  const [logo, paymentQr, stamp] = await invoiceAssets(invoice.logoKey), website = invoiceWebsite(invoice.logoKey), brandName = invoiceBrandName(invoice.logoKey);
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margins: { top: 125, left: 38, right: 38, bottom: 70 }, bufferPages: true, info: { Title: `Invoice ${invoice.invoiceNumber}`, Author: invoiceCompany } });
+    const doc = new PDFDocument({ size: "A4", margins: { top: 125, left: 38, right: 38, bottom: 70 }, bufferPages: true, info: { Title: `Invoice ${invoice.invoiceNumber}`, Author: brandName } });
     const chunks = [];
     doc.on("data", (chunk) => chunks.push(chunk)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
     const left = 38, width = doc.page.width - 76, right = left + width, ink = "#23334a", muted = "#68758a", plum = "#71314f", gold = "#b89358", lineColor = "#e0e5ec";
@@ -43,13 +45,16 @@ export async function invoicePdf(invoice) {
       text(invoice.invoiceType === "tax_invoice" ? "TAX INVOICE" : "INVOICE", right - 210, 40, 20, plum, { width: 210, align: "right" });
       text(`${invoice.invoiceNumber}  |  ${invoiceDateLabel(invoice.invoiceDate)}`, right - 260, 89, 8.5, muted, { width: 260, align: "right" });
       doc.font("Invoice").fontSize(7.5);
-      const addressHeight = invoice.companyAddress ? doc.heightOfString(invoice.companyAddress, { width, lineGap: 1 }) : 0;
-      if (invoice.companyAddress) text(invoice.companyAddress, left, 102, 7.5, muted, { width, lineGap: 1 });
-      const headerRuleY = Math.max(111, 102 + addressHeight + 6);
+      const addressWidth = width - 190;
+      const addressHeight = invoice.companyAddress ? doc.heightOfString(invoice.companyAddress, { width: addressWidth, lineGap: 1 }) : 0;
+      if (invoice.companyAddress) text(invoice.companyAddress, left, 102, 7.5, muted, { width: addressWidth, lineGap: 1 });
+      text(website, right - 180, 102, 7.5, muted, { width: 180, align: "right" });
+      const headerRuleY = Math.max(119, 102 + addressHeight + 6);
       rule(headerRuleY, left, right, gold);
       rule(787, left, right, gold);
-      text(invoiceCompany, left, 796, 7.5, plum, { width: width - 60 });
-      text("Thank you for choosing Eternal India!", left, 810, 7.5, muted, { width: width - 60 });
+      text(brandName.toUpperCase(), left, 796, 7.5, plum, { width: width - 60 });
+      text(`Thank you for choosing ${brandName}!`, left, 810, 7.5, muted, { width: width - 60 });
+      text(website, right - 180, 810, 7.5, muted, { width: 180, align: "right" });
       doc.page.margins.bottom = 70;
       flowStyle = previousStyle; doc.font("Invoice").fontSize(flowStyle.size).fillColor(flowStyle.color);
       doc.x = left; doc.y = headerRuleY + 14;
@@ -92,7 +97,7 @@ export async function invoicePdf(invoice) {
       doc.y = payY + 187;
       if (invoice.notes) {
         ensure(38); text("NOTES", left, doc.y, 8, plum, { width }); doc.y += 4;
-        for (const [index, note] of invoice.notes.split("\n").filter(Boolean).entries()) {
+        for (const [index, note] of invoiceNotesForBrand(invoice.notes, invoice.logoKey).split("\n").filter(Boolean).entries()) {
           ensure(24); text(`${index + 1}. ${note}`, left, doc.y, 7.5, muted, { width, lineGap: 1.5 }); doc.y += 3;
         }
       }

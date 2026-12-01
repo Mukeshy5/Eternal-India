@@ -2,14 +2,15 @@ import PDFDocument from "pdfkit";
 import ExcelJS from "exceljs";
 import sharp from "sharp";
 import { fileURLToPath } from "node:url";
-import { voucherCompany as company, formatVoucherDate as date, formatVoucherMoney as money, voucherOffice, mealPlanLabel } from "../../shared/voucherBilling.js";
+import { voucherCompany as company, formatVoucherDate as date, formatVoucherMoney as money, voucherOffice, voucherWebsite, mealPlanLabel } from "../../shared/voucherBilling.js";
 
 const fontPath = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
-const stampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Stamp and Signature.png", import.meta.url));
+const eternalIndiaStampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Eternal India Stamp .png", import.meta.url));
+const joyVacationStampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Joy Vacation Stamp.png", import.meta.url));
 const eternalIndiaLogoPath = fileURLToPath(new URL("../../frontend/public/logo.webp", import.meta.url));
-const joyVacationLogoPath = fileURLToPath(new URL("../../frontend/src/assets/JoyVacation/Joy Vacation logo.png", import.meta.url));
+const joyVacationLogoPath = fileURLToPath(new URL("../../frontend/src/assets/bill logo/Joy Vacation logo.png", import.meta.url));
 const logoPromises = new Map();
-let stampPromise;
+const stampPromises = new Map();
 function pdf(draw, options = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 36, bufferPages: true, ...options });
@@ -27,9 +28,12 @@ export async function voucherPdf(voucher) {
     logoPromises.set(logoKey, sharp(logoPath).png().toBuffer().catch((error) => { logoPromises.delete(logoKey); throw error; }));
   }
   const logoPromise = logoPromises.get(logoKey);
-  stampPromise ??= sharp(stampPath).png().toBuffer().catch((error) => { stampPromise = undefined; throw error; });
-  const [logo, stamp] = await Promise.all([logoPromise, stampPromise]);
-  const office = voucherOffice(voucher), contact = `${office.phone || company.phone}   |   ${company.website}`;
+  if (!stampPromises.has(logoKey)) {
+    const stampPath = logoKey === "joy_vacation" ? joyVacationStampPath : eternalIndiaStampPath;
+    stampPromises.set(logoKey, sharp(stampPath).png().toBuffer().catch((error) => { stampPromises.delete(logoKey); throw error; }));
+  }
+  const [logo, stamp] = await Promise.all([logoPromise, stampPromises.get(logoKey)]);
+  const office = voucherOffice(voucher), website = voucherWebsite(logoKey), contact = `${office.phone || company.phone}   |   ${website}`;
   return pdf((doc) => {
     const left = 36, width = doc.page.width - left * 2, right = left + width;
     const plum = "#71314f", gold = "#c8a56e", ink = "#25364b", muted = "#7c7080", rule = "#e7dfe4";
@@ -43,7 +47,7 @@ export async function voucherPdf(voucher) {
     const phoneY = officeAddressY + officeHeaderHeight + 8, gstY = phoneY + headerContactHeight + 8, ruleY = gstY + 23, metaY = ruleY + 13, bodyTop = metaY + 62;
     doc.fontSize(7);
     const officeFooterHeight = doc.heightOfString(office.address, { width, align: "center" });
-    doc.fontSize(7.5);
+    doc.fontSize(6);
     const contactHeight = doc.heightOfString(contact, { width, align: "center" });
     const footerHeight = officeFooterHeight + contactHeight + 24, footer = doc.page.height - footerHeight - 28, bodyBottom = footer - 20;
     const line = (x1, y1, x2, y2, color = rule) => doc.moveTo(x1, y1).lineTo(x2, y2).lineWidth(.6).strokeColor(color).stroke();
@@ -73,8 +77,8 @@ export async function voucherPdf(voucher) {
         if (index) line(x, metaY + 9, x, metaY + 37);
       });
       line(left, footer, right, footer, gold);
-      text(office.address, left, footer + 8, 7, muted, { width, align: "center" });
-      text(contact, left, footer + officeFooterHeight + 13, 7.5, muted, { width, align: "center" });
+      text(office.address, left, footer + 8, 6, muted, { width, align: "center", lineGap: 0 });
+      text(contact, left, footer + officeFooterHeight + 12, 6.5, muted, { width, align: "center", lineGap: 0 });
       doc.page.margins.top = bodyTop; doc.page.margins.bottom = doc.page.height - bodyBottom;
       doc.font("Voucher").fontSize(10).fillColor(ink);
       doc.x = left; doc.y = bodyTop;
