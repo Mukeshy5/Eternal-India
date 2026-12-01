@@ -9,7 +9,7 @@ import { createGzip, createGunzip } from "node:zlib";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { BSON } from "mongodb";
-import { catalog, businessCollections, assetCollections, CAPACITY, DAY, fail, ejson, parse, bytesOf, sectionFor, buildFilter, storageStatus, publicRecord } from "./catalog.js";
+import { catalog, businessCollections, assetCollections, CAPACITY, DAY, fail, ejson, bytesOf, sectionFor, buildFilter, storageStatus, publicRecord } from "./catalog.js";
 import { createMongoBackupStore } from "./backup-store.js";
 
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -171,24 +171,35 @@ export function createDataControl({ db, config = {}, clock = () => new Date() })
     maintenanceQueue = operation.catch(() => {});
     return operation;
   }
-  async function overview({ snapshot = false } = {}) {
-    const [stats, uploadFiles, tempFiles, backupFiles, embedded, embeddedBackupBytes] = await Promise.all([
+  async function measureStorage() {
+    const [stats, uploadFiles, tempFiles, backupFiles] = await Promise.all([
       db.command({ dbStats: 1, scale: 1, freeStorage: 1 }), walkFiles(uploadRoot), walkFiles(tempRoot), walkFiles(backupRoot),
+    ]);
+    if (![stats.storageSize, stats.indexSize, stats.dataSize].every(value => Number.isFinite(value) && value >= 0)) throw fail(503, "MongoDB storage statistics are unavailable. Storage is not estimated.");
+    const databaseBytes = stats.storageSize + stats.indexSize;
+    const uploadedFilesBytes = uploadFiles.reduce((sum, file) => sum + file.bytes, 0);
+    const localBackupBytes = backupFiles.reduce((sum, file) => sum + file.bytes, 0);
+    const externalBackupBytes = mongoBackups ? 0 : localBackupBytes;
+    const temporaryBytes = tempFiles.reduce((sum, file) => sum + file.bytes, 0) + (mongoBackups ? localBackupBytes : 0);
+    const usedBytes = databaseBytes + uploadedFilesBytes + temporaryBytes + externalBackupBytes;
+    return { stats, uploadFiles, tempFiles, databaseBytes, uploadedFilesBytes, temporaryBytes, externalBackupBytes, usedBytes };
+  }
+  async function overview({ snapshot = false } = {}) {
+    const [usage, embedded, embeddedBackupBytes] = await Promise.all([
+      measureStorage(),
       Promise.all(assetCollections.map(async name => {
         const field = { staff: "photo", employment_letter_images: "bytes", employment_letters: "pdf" }[name] || "data";
         return (await db.collection(name).aggregate([{ $group: { _id: null, bytes: { $sum: { $cond: [{ $eq: [{ $type: `$${field}` }, "binData"] }, { $binarySize: `$${field}` }, 0] } } } }]).toArray())[0]?.bytes || 0;
       })),
       backupStore.bytes(),
     ]);
-    if (![stats.storageSize, stats.indexSize, stats.dataSize].every(value => Number.isFinite(value) && value >= 0)) throw fail(503, "MongoDB storage statistics are unavailable. Storage is not estimated.");
-    const databaseBytes = stats.storageSize + stats.indexSize, uploadedFilesBytes = uploadFiles.reduce((sum, f) => sum + f.bytes, 0), localBackupBytes = backupFiles.reduce((sum, f) => sum + f.bytes, 0);
-    const externalBackupBytes = mongoBackups ? 0 : localBackupBytes, temporaryBytes = tempFiles.reduce((sum, f) => sum + f.bytes, 0) + (mongoBackups ? localBackupBytes : 0), backupBytes = externalBackupBytes + embeddedBackupBytes;
-    const usedBytes = databaseBytes + uploadedFilesBytes + temporaryBytes + externalBackupBytes, percent = usedBytes / CAPACITY * 100;
+    const { stats, databaseBytes, uploadedFilesBytes, temporaryBytes, externalBackupBytes, usedBytes } = usage;
+    const backupBytes = externalBackupBytes + embeddedBackupBytes, percent = usedBytes / CAPACITY * 100;
     const result = { capacityBytes: CAPACITY, usedBytes, availableBytes: Math.max(0, CAPACITY - usedBytes), databaseBytes, databaseDocumentBytes: stats.dataSize, databaseIndexBytes: stats.indexSize, databaseReusableBytes: stats.totalFreeStorageSize ?? stats.freeStorageSize ?? 0, uploadedFilesBytes, embeddedUploadBytes: embedded.reduce((a, b) => a + b, 0), temporaryBytes, backupBytes, embeddedBackupBytes, externalBackupBytes, backupStorage, percent, status: storageStatus(percent), warnings: [70, 80, 90, 95].filter(value => percent >= value), measuredAt: clock(), persistentBackupDirectoryConfigured: mongoBackups || Boolean(config.dataControl?.backupDirectory), note: "Embedded uploads and MongoDB backups are already included in database storage. Local backup caches count as temporary files. Deleted document bytes may remain allocated for reuse by MongoDB." };
     if (snapshot) { const hour = new Date(clock()); hour.setUTCMinutes(0, 0, 0); await db.collection("data_control_snapshots").updateOne({ _id: hour.toISOString() }, { $set: { ...result, at: clock() } }, { upsert: true }); }
     return result;
   }
-  async function assertSpace(additional = 0) { const usage = await overview(); if (usage.usedBytes + additional > CAPACITY) throw fail(507, "The 500 MB storage budget cannot fit this operation. Download and remove old verified backups, or export and safely delete eligible history."); return usage; }
+  async function assertSpace(additional = 0) { const usage = await measureStorage(); if (usage.usedBytes + additional > CAPACITY) throw fail(507, "The 500 MB storage budget cannot fit this operation. Download and remove old verified backups, or export and safely delete eligible history."); return usage; }
   async function history(unit = "day") {
     if (!["day", "week", "month", "year"].includes(unit)) throw fail(400, "Choose a valid chart period.");
     return db.collection("data_control_snapshots").aggregate([{ $group: { _id: { $dateTrunc: { date: "$at", unit, timezone: "Asia/Kolkata", ...(unit === "week" ? { startOfWeek: "monday" } : {}) } }, usedBytes: { $max: "$usedBytes" }, databaseBytes: { $max: "$databaseBytes" }, backupBytes: { $max: "$backupBytes" }, samples: { $sum: 1 } } }, { $sort: { _id: -1 } }, { $limit: 60 }, { $sort: { _id: 1 } }]).toArray();
@@ -210,15 +221,13 @@ export function createDataControl({ db, config = {}, clock = () => new Date() })
   function backupPath(id) { if (!/^[a-f0-9-]{36}$/.test(id)) throw fail(400, "Invalid backup ID."); return resolve(backupRoot, `${id}.ndjson.gz`); }
   async function createBackup({ actor, key, input = {}, reason = "manual", check = async () => {} } = {}) {
     if (!mongoBackups && config.production && (!config.dataControl?.backupDirectory || !isAbsolute(config.dataControl.backupDirectory))) throw fail(503, "Configure DATA_CONTROL_BACKUP_DIR as an absolute persistent-disk path before creating production backups.");
-    await assertSpace(65536);
     const id = randomUUID(), path = backupPath(id), temporary = `${path}.partial`, createdAt = clock();
     const dependencies = { enquiries: ["enquiry_history"], notifications: [], payments: ["payment_webhook_events"], vouchers: ["hotels", "gst_rates", "office_addresses", "billing_counters", "journey_invoice_reservations"], attendance: ["staff", "staff_settings"], invoices: ["billing_counters", "invoice_requests"] };
     const collections = key ? [...new Set([sectionFor(key).collection, ...dependencies[key]])] : businessCollections;
     const entry = { _id: id, status: "running", storage: backupStorage, reason, section: key || "all", createdAt, actor: String(actor?._id || actor || "scheduler"), records: 0, files: 0 };
     await backups.insertOne(entry); await audit(actor, "backup.started", { backupId: id, reason });
     let records = 0, files = 0, logicalBytes = 0, compressed = 0;
-    const current = await overview(), remaining = Math.floor((CAPACITY - current.usedBytes - 65536) / (mongoBackups ? 2 : 1));
-    async function* lines() {
+    async function* lines({ uploadFiles, tempFiles }) {
       yield `${ejson({ type: "header", format: "eternal-india-backup", version: 1, id, createdAt, collections, scope: key || "all", database: db.databaseName })}\n`;
       for (const name of collections) {
         let filter = key && name === sectionFor(key).collection ? buildFilter(key, input) : {};
@@ -228,7 +237,7 @@ export function createDataControl({ db, config = {}, clock = () => new Date() })
           yield `${ejson({ type: "record", collection: name, document: doc })}\n`;
         }
       }
-      for (const [kind, root] of [["upload", uploadRoot], ["temporary", tempRoot]]) for (const file of await walkFiles(root)) {
+      for (const [kind, list] of [["upload", uploadFiles], ["temporary", tempFiles]]) for (const file of list) {
         await check(); const sha = createHash("sha256"); let bytes = 0;
         yield `${ejson({ type: "file-start", kind, name: file.name })}\n`;
         for await (const chunk of createReadStream(file.path, { highWaterMark: 256 * 1024 })) { sha.update(chunk); bytes += chunk.length; yield `${ejson({ type: "file-chunk", data: chunk.toString("base64") })}\n`; }
@@ -236,11 +245,19 @@ export function createDataControl({ db, config = {}, clock = () => new Date() })
       }
       yield `${ejson({ type: "footer", records, files, logicalBytes })}\n`;
     }
-    const quota = new Transform({ transform(chunk, _encoding, callback) { compressed += chunk.length; callback(compressed > remaining ? fail(507, "Backup exceeds available storage. No records were deleted.") : null, chunk); } });
     try {
-      await pipeline(Readable.from(lines()), createGzip({ level: 9 }), quota, createWriteStream(temporary, { flags: "wx", mode: 0o600 }));
+      const usage = await assertSpace(65536);
+      const remaining = Math.floor((CAPACITY - usage.usedBytes - 65536) / (mongoBackups ? 2 : 1));
+      const checksum = createHash("sha256");
+      const quota = new Transform({ transform(chunk, _encoding, callback) {
+        compressed += chunk.length;
+        if (compressed > remaining) return callback(fail(507, "Backup exceeds available storage. No records were deleted."));
+        checksum.update(chunk);
+        callback(null, chunk);
+      } });
+      await pipeline(Readable.from(lines(usage)), createGzip({ level: 9 }), quota, createWriteStream(temporary, { flags: "wx", mode: 0o600 }));
       await check(); await rename(temporary, path);
-      const sha256 = await fileHash(path);
+      const sha256 = checksum.digest("hex");
       if (mongoBackups) { await backupStore.save(id, path, sha256); await check(); await unlink(path); }
       await backups.updateOne({ _id: id }, { $set: { status: "verifying", records, files, logicalBytes, bytes: compressed, sha256 } });
       await verifyBackup(id);
@@ -269,8 +286,8 @@ export function createDataControl({ db, config = {}, clock = () => new Date() })
     try {
       for await (const line of reader) {
         if (!line || line.length > 24 * 1024 * 1024) throw fail(409, "Invalid backup record size.");
-        const encoded = JSON.parse(line), item = BSON.EJSON.deserialize(encoded, { relaxed: true });
-        if (item.type === "record") item.document = parse(JSON.stringify(encoded.document));
+        const encoded = JSON.parse(line);
+        const item = BSON.EJSON.deserialize(encoded, { relaxed: encoded.type !== "record" });
         if (footer) throw fail(409, "Unexpected data after the backup footer.");
         if (!header) {
           if (item.type !== "header" || item.format !== "eternal-india-backup" || item.version !== 1 || item.id !== id || !Array.isArray(item.collections) || item.collections.some(name => !businessCollections.includes(name))) throw fail(409, "Unsupported backup manifest.");

@@ -29,6 +29,7 @@ export default function InvoiceDashboard({
   const [data, setData] = useState(null),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
+    [deletingId, setDeletingId] = useState(null),
     [error, setError] = useState(""),
     [success, setSuccess] = useState("");
   const [errors, setErrors] = useState({}),
@@ -38,12 +39,13 @@ export default function InvoiceDashboard({
   const active = useRef(true),
     lock = useRef(false),
     controller = useRef(null),
+    listRequest = useRef(null),
     onAuth = useRef(onUnauthorized);
   useEffect(() => {
     onAuth.current = onUnauthorized;
   }, [onUnauthorized]);
   const query = new URLSearchParams(
-      Object.entries(filters).filter(([, value]) => value !== ""),
+      Object.entries({ ...filters, view: "register" }).filter(([, value]) => value !== ""),
     ).toString(),
     path = `${apiBase}/invoices`;
   const fail = useCallback((failure) => {
@@ -72,6 +74,7 @@ export default function InvoiceDashboard({
   }, [search]);
   useEffect(() => {
     const abort = new AbortController();
+    listRequest.current = abort;
     setLoading(true);
     api(`${path}?${query}`, { signal: abort.signal })
       .then((result) => {
@@ -89,10 +92,17 @@ export default function InvoiceDashboard({
     return () => abort.abort();
   }, [path, query, refresh, fail]);
   useEffect(() => {
-    const update = () => setRefresh((value) => value + 1),
-      visible = () => {
-        if (!document.hidden) update();
-      };
+    let pending;
+    const update = () => {
+      if (pending !== undefined) return;
+      pending = window.setTimeout(() => {
+        pending = undefined;
+        setRefresh((value) => value + 1);
+      }, 150);
+    };
+    const visible = () => {
+      if (!document.hidden) update();
+    };
     window.addEventListener("invoices-changed", update);
     window.addEventListener("focus", update);
     document.addEventListener("visibilitychange", visible);
@@ -102,6 +112,7 @@ export default function InvoiceDashboard({
       window.removeEventListener("focus", update);
       document.removeEventListener("visibilitychange", visible);
       window.clearInterval(timer);
+      window.clearTimeout(pending);
     };
   }, []);
   const selectedId = selected?._id;
@@ -120,10 +131,11 @@ export default function InvoiceDashboard({
       });
     return () => abort.abort();
   }, [path, selectedId, editor, refresh, fail]);
-  async function perform(work) {
+  async function perform(work, deleting = null) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
+    setDeletingId(deleting);
     setError("");
     setErrors({});
     setSuccess("");
@@ -135,7 +147,10 @@ export default function InvoiceDashboard({
       if (active.current && !abort.signal.aborted) fail(failure);
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) {
+        setBusy(false);
+        setDeletingId(null);
+      }
     }
   }
   const changed = () =>
@@ -168,6 +183,7 @@ export default function InvoiceDashboard({
     });
   }
   function remove(invoice) {
+    if (lock.current) return;
     if (
       !window.confirm(
         `Permanently delete invoice ${invoice.invoiceNumber} for ${invoice.clientName}? This cannot be undone.`,
@@ -181,11 +197,16 @@ export default function InvoiceDashboard({
         signal,
       });
       if (active.current) {
+        listRequest.current?.abort();
+        setData((current) => current && {
+          ...current,
+          invoices: current.invoices.filter((item) => item._id !== invoice._id),
+        });
         setSelected(null);
         setSuccess("Invoice deleted successfully.");
         changed();
       }
-    });
+    }, invoice._id);
   }
   function pdf(invoice, action) {
     void perform(async (signal) => {
@@ -203,7 +224,8 @@ export default function InvoiceDashboard({
       [event.target.name]: event.target.value,
       page: 1,
     }));
-  const rows = data?.key === query ? data.invoices : [],
+  const currentData = data?.key === query ? data : null;
+  const rows = currentData?.invoices ?? [],
     stats = data?.stats;
   function actions(invoice) {
     return (
@@ -241,7 +263,7 @@ export default function InvoiceDashboard({
             disabled={busy}
             onClick={() => remove(invoice)}
           >
-            Delete
+            {deletingId === invoice._id ? "Deleting…" : "Delete"}
           </button>
         )}
       </div>
@@ -333,7 +355,7 @@ export default function InvoiceDashboard({
             >
               PDF preview
             </button>
-            {busy && <span role="status">Preparing invoice…</span>}
+            {busy && <span role="status">{deletingId ? "Deleting invoice…" : "Preparing invoice…"}</span>}
           </div>
           <InvoiceTemplate invoice={selected} />
         </section>
@@ -361,12 +383,10 @@ export default function InvoiceDashboard({
               <div>
                 <h2>Invoice register</h2>
                 <p>
-                  {data?.key === query
-                    ? `${data.total} matching invoice(s) · ${invoiceMoney(data.filteredAmount)}`
-                    : "Loading invoices…"}
+                  {currentData && `${currentData.total} matching invoice(s) · ${invoiceMoney(currentData.filteredAmount)}`}
                 </p>
               </div>
-              {busy && <span role="status">Working…</span>}
+              {busy && <span role="status">{deletingId ? "Deleting invoice…" : "Working…"}</span>}
             </header>
             <div className="invoice-filters">
               <label className="invoice-field invoice-search">
@@ -425,7 +445,7 @@ export default function InvoiceDashboard({
                 Clear filters
               </button>
             </div>
-            {loading && (
+            {loading && !currentData && (
               <p className="invoice-loading" role="status">
                 Loading invoices…
               </p>

@@ -1,5 +1,17 @@
 export const invoiceCollection = "billing_invoices";
-export async function ensureInvoiceModels(db) {
+const readiness = new WeakMap();
+export function ensureInvoiceModels(db) {
+  let ready = readiness.get(db);
+  if (!ready) {
+    ready = initializeInvoiceModels(db).catch((error) => {
+      readiness.delete(db);
+      throw error;
+    });
+    readiness.set(db, ready);
+  }
+  return ready;
+}
+async function initializeInvoiceModels(db) {
   const string = { bsonType: "string" }, numeric = { bsonType: ["int", "long", "double", "decimal"] };
   const options = { validator: { $jsonSchema: {
     bsonType: "object", required: ["invoiceNumber", "invoiceDate", "clientName", "totalPerson", "totalAmount", "totalPaise", "recipientDetails", "companyBankDetails", "paymentQrAsset", "notes", "createdBy", "updatedBy", "createdAt", "updatedAt", "version", "requestKey"],

@@ -10,10 +10,8 @@ import { invoiceQuery, validateInvoice } from "./validation.js";
 import { invoicePdf } from "./documents.js";
 
 export function registerInvoiceRoutes({ router, db, requireAccount, realtime, staffMode = false }) {
-  let readiness;
   const guard = [requireAccount, async (_req, _res, next) => {
-    readiness ??= ensureInvoiceModels(db).catch((error) => { readiness = undefined; throw error; });
-    await readiness; next();
+    await ensureInvoiceModels(db); next();
   }];
   const records = db.collection(invoiceCollection), requests = db.collection("invoice_requests");
   const actor = (req) => staffMode
@@ -77,17 +75,28 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
     return { headerAddressId, companyAddress: address };
   }
   router.get("/invoices", ...guard, async (req, res) => {
-    const { filter: searchFilter, page: requested, pageSize, direction } = invoiceQuery(req.query), today = invoiceToday(), month = today.slice(0, 7);
-    const filter = searchFilter;
-    const statsFilter = {};
-    const [total, summary, matched] = await Promise.all([
-      records.countDocuments(filter),
-      records.aggregate([{ $match: statsFilter }, { $group: { _id: null, total: { $sum: 1 }, totalPaise: { $sum: "$totalPaise" }, today: { $sum: { $cond: [{ $eq: ["$invoiceDate", today] }, 1, 0] } }, month: { $sum: { $cond: [{ $eq: [{ $substrBytes: ["$invoiceDate", 0, 7] }, month] }, 1, 0] } } } }]).toArray(),
-      records.aggregate([{ $match: filter }, { $group: { _id: null, totalPaise: { $sum: "$totalPaise" } } }]).toArray(),
+    const { filter, page: requested, pageSize, direction, registerView } = invoiceQuery(req.query);
+    const today = invoiceToday(), month = today.slice(0, 7);
+    const filtered = Object.keys(filter).length > 0;
+    const projection = registerView
+      ? { invoiceNumber: 1, invoiceDate: 1, clientName: 1, totalPerson: 1, totalAmount: 1, "createdBy.name": 1, version: 1, ...(staffMode ? { "createdBy.id": 1, "createdBy.role": 1 } : {}) }
+      : { requestKey: 0, ...(staffMode ? { authorizedStaffIds: 0 } : {}) };
+    const loadPage = (page) => records.find(filter, { projection }).sort({ invoiceDate: direction, _id: direction }).skip((page - 1) * pageSize).limit(pageSize).toArray();
+    const totals = { _id: null, total: { $sum: 1 }, totalPaise: { $sum: "$totalPaise" } };
+    const [summary, matching, firstPage] = await Promise.all([
+      records.aggregate([{ $group: {
+        ...totals,
+        today: { $sum: { $cond: [{ $eq: ["$invoiceDate", today] }, 1, 0] } },
+        month: { $sum: { $cond: [{ $eq: [{ $substrBytes: ["$invoiceDate", 0, 7] }, month] }, 1, 0] } },
+      } }]).next(),
+      filtered ? records.aggregate([{ $match: filter }, { $group: totals }]).next() : null,
+      requested === 1 ? loadPage(1) : null,
     ]);
+    const matches = filtered ? matching : summary;
+    const total = matches?.total || 0;
     const pages = Math.max(1, Math.ceil(total / pageSize)), page = Math.min(requested, pages);
-    const invoices = await records.find(filter, { projection: { requestKey: 0, ...(staffMode ? { authorizedStaffIds: 0 } : {}) } }).sort({ invoiceDate: direction, _id: direction }).skip((page - 1) * pageSize).limit(pageSize).toArray();
-    res.json({ invoices: invoices.map((invoice) => publicInvoice(invoice, req)), total, page, pages, pageSize, filteredAmount: (matched[0]?.totalPaise || 0) / 100, stats: { total: summary[0]?.total || 0, totalAmount: (summary[0]?.totalPaise || 0) / 100, today: summary[0]?.today || 0, month: summary[0]?.month || 0 } });
+    const invoices = firstPage ?? await loadPage(page);
+    res.json({ invoices: invoices.map((invoice) => publicInvoice(invoice, req)), total, page, pages, pageSize, filteredAmount: (matches?.totalPaise || 0) / 100, stats: { total: summary?.total || 0, totalAmount: (summary?.totalPaise || 0) / 100, today: summary?.today || 0, month: summary?.month || 0 } });
   });
   router.get("/invoices/:id/pdf", ...guard, rateLimit({ windowMs: 60000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }), async (req, res) => {
     const invoice = await get(req.params.id, req), bytes = await invoicePdf(invoice);

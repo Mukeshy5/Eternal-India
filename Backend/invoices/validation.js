@@ -24,7 +24,7 @@ export function validateInvoice(body) {
 }
 
 export function invoiceQuery(query) {
-  const allowed = ["search", "invoiceNumber", "clientName", "date", "from", "to", "month", "year", "sort", "page", "pageSize"];
+  const allowed = ["search", "invoiceNumber", "clientName", "date", "from", "to", "month", "year", "sort", "page", "pageSize", "view"];
   if (Object.keys(query).some((key) => !allowed.includes(key))) throw billingError("Unknown invoice filter.");
   const value = (key, max = 160) => {
     if (query[key] === undefined) return "";
@@ -45,5 +45,7 @@ export function invoiceQuery(query) {
   if (clauses.length) filter.$and = clauses;
   const sort = value("sort") || "latest", page = Number(value("page") || 1), pageSize = Number(value("pageSize") || 20);
   if (!["latest", "oldest"].includes(sort) || !Number.isInteger(page) || page < 1 || page > 100000 || ![10, 20, 50, 100].includes(pageSize)) throw billingError("Choose a valid sort, page and page size.");
-  return { filter, page, pageSize, direction: sort === "latest" ? -1 : 1 };
+  const view = value("view");
+  if (view && view !== "register") throw billingError("Choose a valid invoice view.");
+  return { filter, page, pageSize, direction: sort === "latest" ? -1 : 1, registerView: view === "register" };
 }

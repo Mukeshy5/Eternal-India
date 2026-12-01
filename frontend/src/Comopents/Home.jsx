@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 import { Eyebrow, Icon, JourneyCTA, journeys } from "../Common/SiteUI";
 import { destinationPath, destinations } from "../Common/travelCatalog";
 import { PromotionDisplay } from "../Common/Promotions";
-import desktopHeroImage from "../assets/SliderImg/slider (2).png";
-import mobileHeroImage from "../assets/SliderImg/Phone view.png";
+import desktopHeroImage from "../assets/SliderImg/slider (2).webp";
+import mobileHeroImage from "../assets/SliderImg/Phone view.webp";
 const heroImage = desktopHeroImage;
 
 const homeRegions = [

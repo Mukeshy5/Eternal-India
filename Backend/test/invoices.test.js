@@ -75,6 +75,13 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
     });
     await t.test("search, date, range, month, year, sorting, pagination and totals use MongoDB", async () => {
       const all = await json("/invoices"); assert.equal(all.total, 14); assert.equal(all.stats.totalAmount, 840000); assert.equal(all.stats.today, 14); assert.equal(all.stats.month, 14);
+      const register = await json(`/invoices?view=register&invoiceNumber=${invoice.invoiceNumber}&page=3`);
+      assert.equal(register.page, 1); assert.equal(register.total, 1); assert.equal(register.filteredAmount, 60000);
+      assert.deepEqual(register.stats, all.stats);
+      assert.deepEqual(register.invoices[0].createdBy, { name: invoice.createdBy.name });
+      assert.equal(register.invoices[0].version, invoice.version);
+      assert.equal(register.invoices[0].recipientDetails, undefined);
+      assert.equal(all.invoices.find((item) => item._id === invoice._id).recipientDetails, base.recipientDetails);
       assert.equal((await json(`/invoices?invoiceNumber=${invoice.invoiceNumber}`)).total, 1);
       assert.equal((await json("/invoices?clientName=Invoice%20QA")).total, 1);
       assert.equal((await json("/invoices?search=Concurrent&pageSize=10")).invoices.length, 10);

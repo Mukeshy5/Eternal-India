@@ -18,12 +18,15 @@ const server = backend.app.listen(0, "127.0.0.1"); await once(server, "listening
 const io = backend.enquirySystem.realtime.attach(server), vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
 const win = new Window({ url: `${origin}/admin/invoices` }), previous = new Map(), nativeFetch = globalThis.fetch;
 const createURL = URL.createObjectURL, revokeURL = URL.revokeObjectURL; let cookie = "", confirms = 0, invoiceEvents = 0; const downloads = [];
+let deleteGate, registerGate;
 for (const [key, value] of Object.entries({ window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) { previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key)); Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); }
 win.confirm = () => { confirms++; return true; }; win.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
 win.addEventListener("invoices-changed", () => invoiceEvents++);
 URL.createObjectURL = () => "blob:invoice-ui-test"; URL.revokeObjectURL = () => {};
 globalThis.fetch = async (url, options = {}) => {
   if (typeof url !== "string" || !url.startsWith("/api/")) return nativeFetch(url, options);
+  if (options.method === "DELETE" && url.startsWith("/api/technical/invoices/")) await deleteGate;
+  if (url.startsWith("/api/technical/invoices?")) await registerGate;
   const reply = await nativeFetch(origin + url, { ...options, headers: { ...options.headers, ...(cookie ? { Cookie: cookie } : {}) } });
   if (reply.headers.get("set-cookie")) cookie = cookieHeader(reply, cookie); return reply;
 };
@@ -74,7 +77,17 @@ try {
   await click("Back to invoices"); await waitFor(() => container.querySelector(".invoice-table tbody tr"), "invoice register");
   const search = container.querySelector('input[type="search"]'); await act(async () => { Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(search, "missing-client"); search.dispatchEvent(new win.Event("input", { bubbles: true })); });
   await waitFor(() => container.querySelector(".invoice-empty")?.textContent.includes("No invoices found"), "backend search"); await click("Clear filters"); await waitFor(() => container.querySelector(".invoice-table tbody tr"), "filters cleared");
-  const before = confirms; await click("Delete", container.querySelector(".invoice-table tbody")); await waitFor(async () => await db.collection("billing_invoices").countDocuments() === 0 && !!container.querySelector(".invoice-empty"), "confirmed deletion"); assert.equal(confirms, before + 1);
+  const before = confirms;
+  const deletion = Promise.withResolvers(), refresh = Promise.withResolvers();
+  deleteGate = deletion.promise; registerGate = refresh.promise;
+  try {
+    await click("Delete", container.querySelector(".invoice-table tbody"));
+    assert.ok(container.textContent.includes("Deleting invoice…"));
+    assert.ok(container.querySelector(".invoice-table tbody tr"), "the row stays visible until deletion succeeds");
+    deletion.resolve();
+    await waitFor(() => container.textContent.includes("Invoice deleted successfully.") && !container.querySelector(".invoice-table tbody tr"), "row removed before the register reload completes");
+  } finally { deletion.resolve(); refresh.resolve(); }
+  await waitFor(async () => await db.collection("billing_invoices").countDocuments() === 0 && !!container.querySelector(".invoice-empty"), "confirmed deletion"); assert.equal(confirms, before + 1);
   console.log("Invoice UI verified: both panel routes, live calculation, persistence, original QR, PDF download/preview, realtime cross-panel updates, editing, search and confirmed deletion.");
 } finally {
   await act(async () => root.unmount()); await win.happyDOM.abort(); globalThis.fetch = nativeFetch; URL.createObjectURL = createURL; URL.revokeObjectURL = revokeURL;
