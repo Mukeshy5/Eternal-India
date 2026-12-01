@@ -28,6 +28,9 @@
 .billing-field [aria-invalid=true] { border-color: #c94d57; }
 .billing-field small { color: #a72d3e; }
 .billing-wide { grid-column: 1 / -1; }
+.billing-logo-preview { display: flex; align-items: center; gap: 10px; min-height: 50px; margin-top: 2px; padding: 5px 9px; border: 1px solid #dfe8f3; border-radius: 7px; background: #fff; }
+.billing-logo-preview img { width: 120px; max-width: 55%; height: 44px; object-fit: contain; }
+.billing-logo-preview small { color: #718198; }
 .billing-price-card { padding: 28px 24px; background: #f7faff; border-left: 1px solid #e4ecf7; }
 .billing-price-card h3 { margin: 7px 0; font-size: 19px; }
 .billing-price-card > p { color: #718198; font-size: 12px; margin: 0 0 22px; }

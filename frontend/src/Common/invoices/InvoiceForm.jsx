@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { calculateInvoice, invoiceBank, invoiceNotes, invoiceToday, invoiceMoney } from "../../../../shared/invoices.js";
+import { calculateInvoice, invoiceBank, invoiceLogoOptions, invoiceNotes, invoiceToday, invoiceMoney } from "../../../../shared/invoices.js";
 import { usePanelNavigationGuard } from "../panel/PanelNavigationContext";
 import InvoiceTemplate from "./InvoiceTemplate";
 
@@ -17,6 +17,7 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     recipientDetails: invoice?.recipientDetails || "",
     description: invoice?.description || "Travel / Tour Services",
     notes: invoice?.notes ?? invoiceNotes,
+    logoKey: invoice?.logoKey || "eternal_india",
   }));
   const [form, setForm] = useState(initial), [attempted, setAttempted] = useState(false);
   const [options, setOptions] = useState(null), [optionsError, setOptionsError] = useState(""), [loadingOptions, setLoadingOptions] = useState(true);
@@ -93,6 +94,7 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
       <label className="invoice-field"><span>Invoice number</span><input value={invoice?.invoiceNumber || "Auto-generated on save"} readOnly /></label>
       {field("invoiceDate", "Invoice date *", { type: "date", required: true, min: "1900-01-01", max: "2199-12-31" })}
       <label className="invoice-field"><span>Invoice type</span><select name="invoiceType" value={form.invoiceType} onChange={change}><option value="invoice">Invoice</option><option value="tax_invoice">Tax Invoice</option></select>{errors.invoiceType && <small role="alert">{errors.invoiceType}</small>}</label>
+      <label className="invoice-field"><span>Document logo *</span><select name="logoKey" value={form.logoKey} onChange={change} aria-invalid={!!errors.logoKey}>{invoiceLogoOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>{errors.logoKey && <small role="alert">{errors.logoKey}</small>}</label>
       {field("clientName", "Client name *", { required: true, maxLength: 160, autoComplete: "name", placeholder: "Full client name" })}
       {field("totalPerson", "Total person *", { type: "number", required: true, min: 1, max: 999999, step: 1, inputMode: "numeric", placeholder: "4" })}
       {field("totalAmount", "Total amount (INR) *", { type: "number", required: true, min: .01, max: 9999999999.99, step: .01, inputMode: "decimal", placeholder: "60000.00" })}

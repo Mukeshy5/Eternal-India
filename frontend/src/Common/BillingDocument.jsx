@@ -1,13 +1,17 @@
 import { voucherCompany as company, voucherOffice, mealPlanLabel } from "../../../shared/voucherBilling.js";
 import { date } from "./voucherClient";
 import stamp from "../assets/Stamp and Signature/Stamp and Signature.png";
+import eternalIndiaLogo from "../assets/logo.webp";
+import joyVacationLogo from "../assets/JoyVacation/Joy Vacation logo.png";
 import "./BillingDocument.css";
 export default function BillingDocument({ voucher: v }) {
   const office = voucherOffice(v), phone = office.phone || company.phone;
+  const logo = v.logoKey === "joy_vacation" ? joyVacationLogo : eternalIndiaLogo;
+  const logoLabel = v.logoKey === "joy_vacation" ? "Joy Vacation" : "Eternal India";
   return <article className="billing-document" aria-label={`Voucher ${v.invoiceNumber}`}>
-    <img className="billing-document-watermark" src="/logo.webp" alt="" aria-hidden="true" />
+    <img className="billing-document-watermark" src={logo} alt="" aria-hidden="true" />
     <header className="billing-document-brand">
-      <img src="/logo.webp" alt="Eternal India logo" />
+      <img src={logo} alt={`${logoLabel} logo`} />
       <p className="billing-document-subtitle">{company.subtitle}</p>{office.name !== company.name && <p className="billing-document-office">{office.name}</p>}<p>{office.address}</p><p>{phone} <span> | </span> {company.website}</p>
       <p className="billing-document-gst"><b>GST No.</b> {v.gst.gstNumber}</p>
     </header>

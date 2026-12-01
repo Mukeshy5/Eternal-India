@@ -1,4 +1,4 @@
-import { calculateInvoice, invoiceNotes } from "../../shared/invoices.js";
+import { calculateInvoice, invoiceNotes, validInvoiceLogoKey } from "../../shared/invoices.js";
 import { billingError, validDate } from "../vouchers/validation.js";
 
 export function validateInvoice(body) {
@@ -12,6 +12,8 @@ export function validateInvoice(body) {
   if (!validDate(fields.invoiceDate)) errors.invoiceDate = "Enter a valid date between 1900 and 2199.";
   fields.invoiceType = body?.invoiceType ?? "invoice";
   if (!["invoice", "tax_invoice"].includes(fields.invoiceType)) errors.invoiceType = "Choose Invoice or Tax Invoice.";
+  fields.logoKey = body?.logoKey ?? "eternal_india";
+  if (!validInvoiceLogoKey(fields.logoKey)) errors.logoKey = "Choose Eternal India or Joy Vacation.";
   const price = calculateInvoice(body?.totalPerson, body?.totalAmount);
   if (!price) {
     if (!calculateInvoice(body?.totalPerson, "1")) errors.totalPerson = "Enter a whole number of persons from 1 to 999999.";

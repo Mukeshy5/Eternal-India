@@ -81,9 +81,10 @@ export async function verifyVoucher(server) {
     const gstOption = (id) => container.querySelector(`[name="gstId"] option[value="${id}"]`);
     assert.ok(gstOption(rateOnly._id)?.disabled, "rate-only records remain visible with a missing GSTIN explanation");
     assert.match(gstOption(rateOnly._id).textContent, /GST number not configured/);
-    await act(async () => { input("hotelId", hotel._id); input("gstId", gst._id); input("officeAddressId", office._id); input("mealPlan", "MAP"); });
+    await act(async () => { input("hotelId", hotel._id); input("gstId", gst._id); input("officeAddressId", office._id); input("mealPlan", "MAP"); input("logoKey", "joy_vacation"); });
     await waitFor(() => container.textContent.includes("Price verified"));
     assert.equal(container.querySelector('[name="basePrice"]').value, "5000.25");
+    assert.ok(container.querySelector(".billing-logo-preview img").src.includes("Joy"), "Joy Vacation logo changes the live voucher preview");
     assert.ok(container.querySelector(".billing-price-total").textContent.includes("5,000.25"));
     await act(async () => input("basePrice", "100.10"));
     assert.ok(container.querySelector(".billing-price-total").textContent.includes("100.10"), "price changes immediately without inventing a tax percentage");
@@ -123,6 +124,7 @@ export async function verifyVoucher(server) {
     await act(async () => container.querySelector(".billing-editor").dispatchEvent(new testWindow.Event("submit", { bubbles: true, cancelable: true })));
     await waitFor(() => container.querySelector(".billing-document"));
     assert.equal(creates, 1);
+    assert.equal(vouchers[0].logoKey, "joy_vacation");
     const document = container.querySelector(".billing-document");
     assert.doesNotMatch(document.textContent, /ETERNAL INDIA|JOURNEY VOUCHER|Base price|Total amount|118\.12|GST \(/, "guest document omits headings and internal pricing");
     assert.ok(document.querySelector(".billing-document-brand").textContent.includes(gst.gstNumber), "GST number appears in the centered company header");

@@ -26,7 +26,7 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
   const system = createApp({ client, db, config, schedulerOptions: { intervalMs: 0 } }); await system.decorationsReady;
   const server = system.app.listen(0, "127.0.0.1"); await once(server, "listening"); system.enquirySystem.realtime.attach(server);
   const origin = `http://127.0.0.1:${server.address().port}/api`; let cookie = "", technicalCookie = "", invoice;
-  let base = { invoiceDate: invoiceToday(), clientName: "Invoice QA Client", totalPerson: 4, totalAmount: "60000", recipientDetails: "Accounts Department\n12 Garden Road, New Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" };
+  let base = { invoiceDate: invoiceToday(), clientName: "Invoice QA Client", totalPerson: 4, totalAmount: "60000", recipientDetails: "Accounts Department\n12 Garden Road, New Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice", logoKey: "joy_vacation" };
   const request = (path, { method = "GET", body, auth = cookie } = {}) => fetch(origin + path, { method, headers: { "Content-Type": "application/json", ...(auth ? { Cookie: auth } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   async function json(path, options) { const reply = await request(path, options), data = reply.status === 204 ? null : await reply.json(); assert.ok(reply.ok, `${path}: ${reply.status} ${JSON.stringify(data)}`); return data; }
   const create = (patch = {}, path = "/invoices") => json(path, { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } });
@@ -58,6 +58,7 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
     await t.test("server validates input and snapshots trusted bank details and amount", async () => {
       for (const patch of [{ clientName: "" }, { totalPerson: 0 }, { totalPerson: 1.5 }, { totalAmount: -1 }, { totalAmount: "12.001" }, { headerAddressId: "" }, { branchAddressId: "" }, { gstId: "" }, { invoiceDate: "2026-02-30" }, { recipientDetails: {} }, { notes: "x".repeat(6001) }, { requestId: "bad" }]) assert.equal((await request("/invoices", { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } })).status, 400);
       invoice = (await create({ totalPaise: 1, companyBankDetails: { accountNumber: "forged" }, paymentQrAsset: "bad", invoiceNumber: "forged", createdBy: { name: "forged" } })).invoice;
+      assert.equal(invoice.logoKey, "joy_vacation");
       assert.equal(invoice.invoiceNumber, "EI-INV-000001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.equal(invoice.companyAddress, "ETERNAL INDIA, 20 Connaught Place, New Delhi"); assert.deepEqual(invoice.companyBankDetails, { ...invoiceBank, branch: "12 Garden Road, New Delhi", gstin: "07ABCDE1234F1Z5" }); assert.equal(invoice.paymentQrAsset, "payment-QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
       const saved = await db.collection(invoiceCollection).findOne({ _id: new ObjectId(invoice._id) }); assert.equal(saved.totalAmount, 60000); assert.ok(saved.createdAt instanceof Date);
       await assert.rejects(db.collection(invoiceCollection).insertOne({ clientName: "Malformed" }), (error) => error.code === 121);

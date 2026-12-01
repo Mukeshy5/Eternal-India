@@ -26,6 +26,11 @@ export const voucherCompany = {
   note: "N.B.: This Exchange Order is issued & valid Subject to Terms & Conditions given overleaf.",
 };
 export const voucherStatuses = ["draft", "confirmed", "cancelled"];
+export const voucherLogoOptions = Object.freeze([
+  { value: "eternal_india", label: "Eternal India" },
+  { value: "joy_vacation", label: "Joy Vacation" },
+]);
+export const validVoucherLogoKey = (value) => voucherLogoOptions.some((option) => option.value === value);
 export const mealPlans = { CP: "Breakfast Only", MAP: "Breakfast + Dinner", AP: "Breakfast + Lunch + Dinner" };
 export const mealPlanLabel = (value) => Object.hasOwn(mealPlans, value || "") ? `${value} - ${mealPlans[value]}` : "Not recorded";
 export const voucherOffice = (voucher) => voucher?.officeAddress || { name: voucherCompany.name, address: voucherCompany.address, phone: voucherCompany.phone };

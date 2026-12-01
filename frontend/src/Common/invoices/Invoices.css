@@ -60,7 +60,9 @@
 .invoice-form fieldset > .invoice-actions { margin-top: 23px; }
 .invoice-preview-caption { display: flex; justify-content: space-between; gap: 10px; color: #7c8698; font-size: 11px; margin: 0 0 14px; }
 .invoice-detail > .invoice-row-actions,.invoice-detail-preview { margin: 20px 26px; }
-.invoice-document { max-width: 795px; margin: auto; padding: 27px 30px; border: 1px solid #e1e5ed; border-top: 4px solid #71314f; background: white; color: #28384f; box-shadow: 0 4px 18px #25354b08; font: 11px/1.65 Arial,sans-serif; overflow-wrap: anywhere; }
+.invoice-document { position: relative; max-width: 795px; margin: auto; padding: 27px 30px; border: 1px solid #e1e5ed; border-top: 4px solid #71314f; background: white; color: #28384f; box-shadow: 0 4px 18px #25354b08; font: 11px/1.65 Arial,sans-serif; overflow-wrap: anywhere; }
+.invoice-document > :not(.invoice-document-watermark) { position: relative; z-index: 1; }
+.invoice-document .invoice-document-watermark { position: absolute; z-index: 0; top: 46%; left: 50%; width: 72%; max-width: 510px; height: auto; transform: translate(-50%,-50%) rotate(-18deg); opacity: .055; pointer-events: none; user-select: none; }
 .invoice-detail .invoice-document { margin: 24px auto 32px; }
 .invoice-letterhead { display: flex; justify-content: space-between; gap: 15px; align-items: center; }
 .invoice-letterhead img { width: 155px; max-width: 40%; height: 55px; object-fit: contain; }

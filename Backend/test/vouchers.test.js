@@ -43,7 +43,7 @@ test("journey billing persists CRUD, unique invoices, pricing, filters and docum
     hotel = (await json("/admin/hotels", { method: "POST", body: { name: "Billing test stay", address: "12 Test Road, Jaipur", starRating: "4-Star (Upscale / Deluxe)", amount: 5000.25 } })).hotel;
     gst = (await json("/admin/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
     office = (await json("/technical/office-addresses", { method: "POST", body: { name: "Delhi office", address: "12 Office Road, New Delhi 110001", phone: "+91 11 41715155" } })).address;
-    body = { hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "MAP", guestName: "Test Guest", voucherDate: "2026-11-13", requirement: "Two rooms and airport transfer.\nVegetarian meals.", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi airport", departureDate: "2026-12-03", departurePlace: "Jaipur station", basePrice: "5000.25", status: "confirmed" };
+    body = { hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "MAP", guestName: "Test Guest", voucherDate: "2026-11-13", requirement: "Two rooms and airport transfer.\nVegetarian meals.", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi airport", departureDate: "2026-12-03", departurePlace: "Jaipur station", basePrice: "5000.25", status: "confirmed", logoKey: "joy_vacation" };
     await t.test("existing GST numbers saved as names appear in management and voucher options and support pricing", async () => {
       const legacy = await db.collection("gst_rates").insertOne({ name: "29abcde1234f1z5", rate: 12 });
       try {
@@ -78,6 +78,7 @@ test("journey billing persists CRUD, unique invoices, pricing, filters and docum
       assert.ok(responses.every((reply) => reply.ok));
       saved = (await responses[0].json()).voucher;
       assert.equal(saved.invoiceNumber, invoice.invoiceNumber); assert.equal(saved.pricing.totalPaise, 500025); assert.equal(saved.mealPlan, "MAP"); assert.equal(saved.officeAddress.address, office.address);
+      assert.equal(saved.logoKey, "joy_vacation");
       assert.equal(await db.collection(voucherCollection).countDocuments({ _id: new ObjectId(saved._id) }), 1);
       assert.equal(saved.createHash, undefined); assert.equal(saved.gst.gstNumber, gst.gstNumber);
       assert.equal((await json(`/admin/vouchers/${saved._id}/print-data`)).voucher.guestName, body.guestName);

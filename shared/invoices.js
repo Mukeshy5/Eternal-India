@@ -1,4 +1,9 @@
 export const invoiceCompany = "ETERNAL INDIA";
+export const invoiceLogoOptions = Object.freeze([
+  { value: "eternal_india", label: "Eternal India" },
+  { value: "joy_vacation", label: "Joy Vacation" },
+]);
+export const validInvoiceLogoKey = (value) => invoiceLogoOptions.some((option) => option.value === value);
 export const invoiceBank = Object.freeze({
   accountName: "ETERNAL INDIA", accountNumber: "921020029366590", ifsc: "UTIB0001600",
   branch: "RAMA PARK, DWARKA MOR, NEW DELHI", accountType: "CURRENT", gstin: "09BACPK7994N1ZS (UP)",

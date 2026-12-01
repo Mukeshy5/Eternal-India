@@ -1,4 +1,4 @@
-import { calculateVoucherPrice, mealPlans, voucherStatuses } from "../../shared/voucherBilling.js";
+import { calculateVoucherPrice, mealPlans, validVoucherLogoKey, voucherStatuses } from "../../shared/voucherBilling.js";
 export const validObjectId = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
 export const validDate = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= "1900-01-01" && value <= "2199-12-31" && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 export function billingError(message, status = 400, errors = {}) {
@@ -26,6 +26,8 @@ export function validateVoucher(body, previous) {
   if ((typeof fields.mealPlan !== "string" || !Object.hasOwn(mealPlans, fields.mealPlan)) && !(previous && !previous.mealPlan && fields.mealPlan === "")) errors.mealPlan = "Choose CP, MAP or AP.";
   fields.status = body?.status ?? "confirmed";
   if (!voucherStatuses.includes(fields.status)) errors.status = "Choose a valid voucher status.";
+  fields.logoKey = body?.logoKey ?? previous?.logoKey ?? "eternal_india";
+  if (!validVoucherLogoKey(fields.logoKey)) errors.logoKey = "Choose Eternal India or Joy Vacation.";
   if (!calculateVoucherPrice(body?.basePrice, 0)) errors.basePrice = "Enter an amount from 0 to 99999999.99, with at most two decimal places.";
   if (Object.keys(errors).length) throw billingError("Check the highlighted voucher fields.", 400, errors);
   return fields;

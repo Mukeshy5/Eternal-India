@@ -6,7 +6,10 @@ import { voucherCompany as company, formatVoucherDate as date, formatVoucherMone
 
 const fontPath = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
 const stampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Stamp and Signature.png", import.meta.url));
-let logoPromise, stampPromise;
+const eternalIndiaLogoPath = fileURLToPath(new URL("../../frontend/public/logo.webp", import.meta.url));
+const joyVacationLogoPath = fileURLToPath(new URL("../../frontend/src/assets/JoyVacation/Joy Vacation logo.png", import.meta.url));
+const logoPromises = new Map();
+let stampPromise;
 function pdf(draw, options = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 36, bufferPages: true, ...options });
@@ -18,7 +21,12 @@ function pdf(draw, options = {}) {
   });
 }
 export async function voucherPdf(voucher) {
-  logoPromise ??= sharp(fileURLToPath(new URL("../../frontend/public/logo.webp", import.meta.url))).png().toBuffer().catch((error) => { logoPromise = undefined; throw error; });
+  const logoKey = voucher.logoKey === "joy_vacation" ? "joy_vacation" : "eternal_india";
+  if (!logoPromises.has(logoKey)) {
+    const logoPath = logoKey === "joy_vacation" ? joyVacationLogoPath : eternalIndiaLogoPath;
+    logoPromises.set(logoKey, sharp(logoPath).png().toBuffer().catch((error) => { logoPromises.delete(logoKey); throw error; }));
+  }
+  const logoPromise = logoPromises.get(logoKey);
   stampPromise ??= sharp(stampPath).png().toBuffer().catch((error) => { stampPromise = undefined; throw error; });
   const [logo, stamp] = await Promise.all([logoPromise, stampPromise]);
   const office = voucherOffice(voucher), contact = `${office.phone || company.phone}   |   ${company.website}`;

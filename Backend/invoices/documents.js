@@ -6,17 +6,21 @@ import { invoiceCompany, bankLabels, invoiceDateLabel, invoiceMoney } from "../.
 const font = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
 const qr = fileURLToPath(new URL("../../frontend/src/assets/paymentpng/payment-QR.png", import.meta.url));
 const logoPath = fileURLToPath(new URL("../../frontend/src/assets/logo.webp", import.meta.url));
+const joyVacationLogoPath = fileURLToPath(new URL("../../frontend/src/assets/JoyVacation/Joy Vacation logo.png", import.meta.url));
 const stampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Stamp and Signature.png", import.meta.url));
-let assets;
-async function invoiceAssets() {
-  assets ??= Promise.all([sharp(logoPath).png().toBuffer(), sharp(qr).png().toBuffer(), sharp(stampPath).png().toBuffer()]).catch((error) => { assets = undefined; throw error; });
-  return assets;
+const assetCache = new Map();
+async function invoiceAssets(logoKey) {
+  if (!assetCache.has(logoKey)) {
+    const selectedLogoPath = logoKey === "joy_vacation" ? joyVacationLogoPath : logoPath;
+    assetCache.set(logoKey, Promise.all([sharp(selectedLogoPath).png().toBuffer(), sharp(qr).png().toBuffer(), sharp(stampPath).png().toBuffer()]).catch((error) => { assetCache.delete(logoKey); throw error; }));
+  }
+  return assetCache.get(logoKey);
 }
 
 // All layout dimensions are in points. PDFKit flows long client details and notes
 // between the reserved, repeated letterhead and footer on subsequent A4 pages.
 export async function invoicePdf(invoice) {
-  const [logo, paymentQr, stamp] = await invoiceAssets();
+  const [logo, paymentQr, stamp] = await invoiceAssets(invoice.logoKey);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margins: { top: 125, left: 38, right: 38, bottom: 70 }, bufferPages: true, info: { Title: `Invoice ${invoice.invoiceNumber}`, Author: invoiceCompany } });
     const chunks = [];
@@ -31,10 +35,12 @@ export async function invoicePdf(invoice) {
     const page = () => {
       const previousStyle = flowStyle;
       doc.page.margins.bottom = 0;
+      doc.save().opacity(.055).rotate(-18, { origin: [doc.page.width / 2, 425] });
+      doc.image(logo, (doc.page.width - 390) / 2, 355, { fit: [390, 140], align: "center", valign: "center" });
+      doc.restore();
       doc.rect(left, 26, width, 3).fill(plum);
       doc.image(logo, left, 40, { fit: [145, 43] });
       text(invoice.invoiceType === "tax_invoice" ? "TAX INVOICE" : "INVOICE", right - 210, 40, 20, plum, { width: 210, align: "right" });
-      text(invoiceCompany, left, 89, 9, plum, { width: 260 });
       text(`${invoice.invoiceNumber}  |  ${invoiceDateLabel(invoice.invoiceDate)}`, right - 260, 89, 8.5, muted, { width: 260, align: "right" });
       doc.font("Invoice").fontSize(7.5);
       const addressHeight = invoice.companyAddress ? doc.heightOfString(invoice.companyAddress, { width, lineGap: 1 }) : 0;
