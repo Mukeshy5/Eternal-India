@@ -19,7 +19,7 @@ export function calculateVoucherPrice(basePrice, rate) {
 
 export const voucherCompany = {
   name: "ETERNAL INDIA",
-  subtitle: "(A Unit of Joy Vacation Pvt. Ltd.)",
+  subtitle: "",
   address: "Block N2, Gurudwara Rd, Mohan Garden, Block F, N-89, Uttam Nagar, New Delhi, Delhi, 110059",
   phone: "+91 11 41715155 / 9319140846",
   website: "www.eternal-india.com",
