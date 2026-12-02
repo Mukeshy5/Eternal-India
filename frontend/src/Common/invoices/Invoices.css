@@ -116,6 +116,7 @@
   body:has(.invoice-workspace) .invoice-document,
   body:has(.invoice-workspace) .invoice-document * { visibility: visible !important; }
   body:has(.invoice-workspace) .invoice-document { position: absolute; top: 0; left: 0; width: 100%; max-width: none; margin: 0; padding: 0; border: 0; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body:has(.invoice-workspace) .invoice-document .invoice-document-watermark { position: fixed; top: 50%; left: 50%; width: 140mm; max-width: none; opacity: .1; transform: translate(-50%,-50%) rotate(-18deg); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   body:has(.invoice-workspace) .invoice-detail { overflow: visible; }
   .invoice-payment { grid-template-columns: 31% 1fr; break-inside: avoid; }
   .invoice-qr { border-bottom: 0; border-right: 1px solid #e0e5ed; }

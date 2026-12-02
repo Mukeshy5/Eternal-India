@@ -26,7 +26,7 @@ export default function InvoiceTemplate({ invoice, draft = false }) {
     <header className="invoice-letterhead">
       <img src={logoAsset} alt={`${logoLabel} logo`} />
       <div>
-        <h2>{invoice.invoiceType === "tax_invoice" ? "TAX INVOICE" : "INVOICE"}</h2>
+        {invoice.invoiceType === "tax_invoice" && <h2>TAX INVOICE</h2>}
         {headerAddress && <span className="invoice-company-address">{headerAddress}</span>}
         {invoice.invoiceNumber && <strong>{invoice.invoiceNumber}</strong>}
         <span>{invoiceDateLabel(invoice.invoiceDate)}</span>
