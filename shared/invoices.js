@@ -10,7 +10,22 @@ export const invoiceBank = Object.freeze({
   accountName: "ETERNAL INDIA", accountNumber: "921020029366590", ifsc: "UTIB0001600",
   branch: "RAMA PARK, DWARKA MOR, NEW DELHI", accountType: "CURRENT", gstin: "09BACPK7994N1ZS (UP)",
 });
+export const joyVacationBank = Object.freeze({
+  accountName: "JOY VACATION PRIVATE LIMITED", bankName: "HDFC",
+  branch: "RAMA PARK UTTAM NAGAR NEW DELHI", accountNumber: "50200070451334",
+  ifsc: "HDFC0003756", accountType: "", gstin: "",
+});
 export const bankLabels = Object.freeze({ accountName: "Account Name", accountNumber: "A/c No.", ifsc: "IFSC Code", branch: "Branch", accountType: "Account Type", gstin: "GSTIN" });
+const joyVacationBankLabels = Object.freeze({
+  accountName: "Name of Beneficiary", bankName: "Name of Bank", branch: "Branch Name",
+  accountNumber: "Account no", ifsc: "IFSC CODE",
+});
+export const invoiceBankForBrand = (logoKey) => logoKey === "joy_vacation" ? joyVacationBank : invoiceBank;
+export const invoiceBankLabelsForBrand = (logoKey, bank = {}) => {
+  if (logoKey !== "joy_vacation") return bankLabels;
+  return bank.gstin ? { ...joyVacationBankLabels, gstin: "GSTIN" } : joyVacationBankLabels;
+};
+export const invoicePaymentQrAsset = (logoKey) => logoKey === "joy_vacation" ? "Joyvacation QR" : "payment-QR";
 export const invoiceNotes = [
   "Please verify all invoice details before making payment.",
   "Payment can be made through the provided QR Code or the bank account details mentioned above.",

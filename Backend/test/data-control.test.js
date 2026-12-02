@@ -12,6 +12,7 @@ import { MongoClient, ObjectId, BSON } from "mongodb";
 import ExcelJS from "exceljs";
 import { readConfig } from "../config/env.js";
 import { createDataControl, safePath } from "../data-control/service.js";
+import { backupBucketName, createMongoBackupStore } from "../data-control/backup-store.js";
 import { buildFilter, catalog, CAPACITY, storageStatus, validDate, ejson, parse, publicRecord } from "../data-control/catalog.js";
 import { registerDataControl, storageWriteGuard } from "../data-control/routes.js";
 import { safeCell } from "../data-control/exports.js";
@@ -83,10 +84,37 @@ test("real MongoDB backup, export, verification, restore, cleanup and quota safe
       await db.collection("admins").updateOne({ _id: actor._id }, { $set: { roles: ["technical"] } });
       let stats; const originalCommand = db.command.bind(db);
       db.command = async (command, ...args) => { const result = await originalCommand(command, ...args); if (command.dbStats) stats = result; return result; };
-      let overview; try { overview = await json("/storage"); } finally { db.command = originalCommand; }
+      let overview; try { overview = await json("/storage?location=uploads"); } finally { db.command = originalCommand; }
       assert.equal(overview.databaseBytes, stats.storageSize + stats.indexSize); assert.equal(overview.uploadedFilesBytes, Buffer.byteLength("Actual associated file"));
       assert.equal(overview.usedBytes, overview.databaseBytes + overview.uploadedFilesBytes + overview.backupBytes + overview.temporaryBytes);
       assert.equal(overview.embeddedUploadBytes, Buffer.byteLength("actual photo bytes") + Buffer.byteLength("%PDF-actual stored document bytes"));
+      assert.equal(overview.locations.filter(location => !location.includedIn).reduce((total, location) => total + location.bytes, 0), overview.usedBytes);
+      assert.deepEqual(overview.filePage.files, [{ id: "actual/attachment.txt", name: "actual/attachment.txt", bytes: 22 }]);
+      const letters = await json("/storage");
+      assert.equal(letters.filePage.location, "employment_letters", "the largest file location is selected by default");
+      assert.equal(letters.filePage.files[0].bytes, Buffer.byteLength("%PDF-actual stored document bytes"));
+      assert.match(letters.filePage.files[0].name, /\.pdf$/);
+      assert.equal(letters.locations.find(location => location.id === "employment_letters").includedIn, "database");
+      assert.equal((await request("/storage?location=admins")).status, 400);
+      assert.equal((await request("/storage?page=0")).status, 400);
+      assert.equal((await request("/storage")).headers.get("cache-control"), "private, no-store");
+      const attachment = resolve(control.uploadRoot, "actual", "attachment.txt");
+      await appendFile(attachment, " grew");
+      try {
+        const updated = await json("/storage?location=uploads");
+        assert.equal(updated.filePage.files[0].bytes, 27);
+        assert.equal(updated.locations.find(location => location.id === "uploads").bytes, 27);
+      } finally {
+        await writeFile(attachment, "Actual associated file");
+      }
+      const temporaryFiles = Array.from({ length: 26 }, (_, index) => resolve(control.tempRoot, `file-${index}.txt`));
+      try {
+        await Promise.all(temporaryFiles.map((path, index) => writeFile(path, Buffer.alloc(index + 1))));
+        const page = (await json("/storage?location=temporary&page=2")).filePage;
+        assert.deepEqual(page, { location: "temporary", total: 26, page: 2, pages: 2, files: [{ id: "file-0.txt", name: "file-0.txt", bytes: 1 }] });
+      } finally {
+        await Promise.all(temporaryFiles.map(path => unlink(path)));
+      }
       await assert.rejects(control.assertSpace(CAPACITY), error => error.status === 507);
       const records = await json("/records/enquiries?search=DC-CLOSED"); assert.equal(records.total, 1); assert.equal(records.bytes, BSON.calculateObjectSize(closed));
       assert.equal((await json("/records/invoices?from=2024-01-01&to=2024-01-31")).total, 1);
@@ -107,6 +135,20 @@ test("real MongoDB backup, export, verification, restore, cleanup and quota safe
       let sawBinary = false; await control.readBackup(backupId, async (name, doc) => { if (name === "billing_invoices") { sawBinary = doc.binary instanceof BSON.Binary; assert.ok(doc.exactDouble instanceof BSON.Double); assert.equal(doc.exactLong.toString(), "9223372036854775807"); assert.equal(doc.exactDecimal.toString(), "12.50"); } }); assert.ok(sawBinary);
       assert.equal((await request(`/backups/${backupId}/download`)).status, 200);
       const bytes = await readFile(control.backupPath(backupId)); assert.equal(bytes.length, backup.bytes);
+      const usage = await json("/storage?location=backups");
+      assert.deepEqual(usage.filePage.files, [{ id: `${backupId}.ndjson.gz`, name: `${backupId}.ndjson.gz`, bytes: backup.bytes }]);
+      const store = createMongoBackupStore(db), location = `${backupBucketName}.files`;
+      await store.save(backupId, control.backupPath(backupId), backup.sha256);
+      try {
+        const mongoControl = createDataControl({ db, config: { ...options, dataControl: { ...options.dataControl, backupStorage: "mongodb" } } });
+        const mongoUsage = await mongoControl.overview({ inventory: { location, page: 1 } });
+        assert.deepEqual(mongoUsage.filePage.files, [{ id: backupId, name: `${backupId}.ndjson.gz`, bytes: backup.bytes }]);
+        assert.equal(mongoUsage.locations.find(source => source.id === location).includedIn, "database");
+        assert.ok(mongoUsage.locations.some(source => source.id === "backup-cache"));
+        assert.equal(mongoUsage.locations.filter(source => !source.includedIn).reduce((sum, source) => sum + source.bytes, 0), mongoUsage.usedBytes);
+      } finally {
+        await store.remove(backupId);
+      }
       const scoped = await control.withLock(check => control.createBackup({ actor, key: "enquiries", input: { ids: [String(closed._id)] }, check }));
       let enquiryCount = 0; await control.readBackup(scoped._id, async name => { if (name === "enquiries") enquiryCount++; }); assert.equal(enquiryCount, 1);
       await assert.rejects(control.deleteBackup(backupId, actor), /at least one/);

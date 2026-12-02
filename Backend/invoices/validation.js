@@ -3,10 +3,10 @@ import { billingError, validDate } from "../vouchers/validation.js";
 
 export function validateInvoice(body) {
   const fields = {}, errors = {};
-  for (const [key, limit, fallback] of [["clientName", 160, ""], ["recipientDetails", 4000, ""], ["description", 300, "Travel / Tour Services"], ["notes", 6000, invoiceNotes]]) {
+  for (const [key, limit, fallback] of [["clientName", 160, ""], ["agentName", 160, ""], ["recipientDetails", 4000, ""], ["description", 300, "Travel / Tour Services"], ["notes", 6000, invoiceNotes]]) {
     const value = body?.[key] ?? fallback;
     fields[key] = typeof value === "string" ? value.trim() : "";
-    if (typeof value !== "string" || fields[key].length > limit || (["clientName", "description"].includes(key) && !fields[key])) errors[key] = `Enter ${key === "clientName" ? "a client name" : key} (up to ${limit} characters).`;
+    if (typeof value !== "string" || fields[key].length > limit || (["clientName", "description"].includes(key) && !fields[key])) errors[key] = `Enter ${key === "clientName" ? "a client name" : key === "agentName" ? "an agent name" : key} (up to ${limit} characters).`;
   }
   fields.invoiceDate = body?.invoiceDate;
   if (!validDate(fields.invoiceDate)) errors.invoiceDate = "Enter a valid date between 1900 and 2199.";

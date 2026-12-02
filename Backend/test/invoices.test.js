@@ -10,7 +10,7 @@ import { connectDatabase } from "../config/database.js";
 import { ensureAdmin, hashPassword } from "../lib/passwords.js";
 import { cookieHeader } from "../lib/cookies.js";
 import { createApp } from "../app.js";
-import { calculateInvoice, invoiceBank, invoiceNotes, invoiceToday } from "../../shared/invoices.js";
+import { calculateInvoice, joyVacationBank, invoiceNotes, invoiceToday } from "../../shared/invoices.js";
 import { invoiceCollection } from "../invoices/model.js";
 
 test("invoice totals use integer paise and remain independent of person count", () => {
@@ -26,7 +26,7 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
   const system = createApp({ client, db, config, schedulerOptions: { intervalMs: 0 } }); await system.decorationsReady;
   const server = system.app.listen(0, "127.0.0.1"); await once(server, "listening"); system.enquirySystem.realtime.attach(server);
   const origin = `http://127.0.0.1:${server.address().port}/api`; let cookie = "", technicalCookie = "", invoice;
-  let base = { invoiceDate: invoiceToday(), clientName: "Invoice QA Client", totalPerson: 4, totalAmount: "60000", recipientDetails: "Accounts Department\n12 Garden Road, New Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice", logoKey: "joy_vacation" };
+  let base = { invoiceDate: invoiceToday(), clientName: "Invoice QA Client", agentName: "Invoice QA Agent", totalPerson: 4, totalAmount: "60000", recipientDetails: "Accounts Department\n12 Garden Road, New Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice", logoKey: "joy_vacation" };
   const request = (path, { method = "GET", body, auth = cookie } = {}) => fetch(origin + path, { method, headers: { "Content-Type": "application/json", ...(auth ? { Cookie: auth } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   async function json(path, options) { const reply = await request(path, options), data = reply.status === 204 ? null : await reply.json(); assert.ok(reply.ok, `${path}: ${reply.status} ${JSON.stringify(data)}`); return data; }
   const create = (patch = {}, path = "/invoices") => json(path, { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } });
@@ -56,16 +56,19 @@ test("invoice APIs persist, authorize, number concurrently, synchronize and gene
       base = { ...base, headerAddressId: headerAddress._id, branchAddressId: address._id, gstId: gst._id };
     });
     await t.test("server validates input and snapshots trusted bank details and amount", async () => {
-      for (const patch of [{ clientName: "" }, { totalPerson: 0 }, { totalPerson: 1.5 }, { totalAmount: -1 }, { totalAmount: "12.001" }, { headerAddressId: "" }, { branchAddressId: "" }, { gstId: "" }, { invoiceDate: "2026-02-30" }, { recipientDetails: {} }, { notes: "x".repeat(6001) }, { requestId: "bad" }]) assert.equal((await request("/invoices", { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } })).status, 400);
-      invoice = (await create({ totalPaise: 1, companyBankDetails: { accountNumber: "forged" }, paymentQrAsset: "bad", invoiceNumber: "forged", createdBy: { name: "forged" } })).invoice;
+      for (const patch of [{ clientName: "" }, { agentName: 123 }, { agentName: "x".repeat(161) }, { totalPerson: 0 }, { totalPerson: 1.5 }, { totalAmount: -1 }, { totalAmount: "12.001" }, { headerAddressId: "" }, { branchAddressId: "" }, { gstId: "bad" }, { invoiceDate: "2026-02-30" }, { recipientDetails: {} }, { notes: "x".repeat(6001) }, { requestId: "bad" }]) assert.equal((await request("/invoices", { method: "POST", body: { ...base, requestId: randomUUID(), ...patch } })).status, 400);
+      assert.equal((await request("/invoices", { method: "POST", body: { ...base, requestId: randomUUID(), logoKey: "eternal_india", gstId: "" } })).status, 400, "Eternal India requires a GST number");
+      invoice = (await create({ gstId: "", totalPaise: 1, companyBankDetails: { accountNumber: "forged" }, paymentQrAsset: "bad", invoiceNumber: "forged", createdBy: { name: "forged" } })).invoice;
       assert.equal(invoice.logoKey, "joy_vacation");
-      assert.equal(invoice.invoiceNumber, "EI-INV-000001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.equal(invoice.companyAddress, "ETERNAL INDIA, 20 Connaught Place, New Delhi"); assert.deepEqual(invoice.companyBankDetails, { ...invoiceBank, branch: "12 Garden Road, New Delhi", gstin: "07ABCDE1234F1Z5" }); assert.equal(invoice.paymentQrAsset, "payment-QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
+      assert.equal(invoice.agentName, "Invoice QA Agent");
+      assert.equal(invoice.invoiceNumber, "EI-INV-000001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.equal(invoice.companyAddress, "ETERNAL INDIA, 20 Connaught Place, New Delhi"); assert.deepEqual(invoice.companyBankDetails, { ...joyVacationBank, branch: "12 Garden Road, New Delhi" }); assert.equal(invoice.gstId, ""); assert.equal(invoice.paymentQrAsset, "Joyvacation QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
       const saved = await db.collection(invoiceCollection).findOne({ _id: new ObjectId(invoice._id) }); assert.equal(saved.totalAmount, 60000); assert.ok(saved.createdAt instanceof Date);
       await assert.rejects(db.collection(invoiceCollection).insertOne({ clientName: "Malformed" }), (error) => error.code === 121);
       assert.equal((await json(`/technical/invoices/${invoice._id}`, { auth: technicalCookie })).invoice.invoiceNumber, invoice.invoiceNumber);
     });
     await t.test("simultaneous creates are unique, sequential and retries idempotent", async () => {
       const replies = await Promise.all(Array.from({ length: 12 }, (_, i) => create({ clientName: `Concurrent ${i}` })));
+      assert.equal(replies[0].invoice.companyBankDetails.gstin, "07ABCDE1234F1Z5", "Joy Vacation can include a selected GST number");
       const numbers = replies.map(({ invoice: item }) => Number(item.invoiceNumber.split("-").at(-1))).sort((a, b) => a - b);
       assert.deepEqual(numbers, Array.from({ length: 12 }, (_, i) => i + 2));
       const requestId = randomUUID(), same = await Promise.all(Array.from({ length: 5 }, () => create({ requestId, clientName: "Same submission" })));

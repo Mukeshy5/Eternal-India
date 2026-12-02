@@ -1,10 +1,11 @@
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import { fileURLToPath } from "node:url";
-import { invoiceBrandName, bankLabels, invoiceDateLabel, invoiceMoney, invoiceNotesForBrand, invoiceWebsite } from "../../shared/invoices.js";
+import { invoiceBankForBrand, invoiceBrandName, invoiceBankLabelsForBrand, invoiceDateLabel, invoiceMoney, invoiceNotesForBrand, invoiceWebsite } from "../../shared/invoices.js";
 
 const font = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
-const qr = fileURLToPath(new URL("../../frontend/src/assets/paymentpng/payment-QR.png", import.meta.url));
+const eternalIndiaQr = fileURLToPath(new URL("../../frontend/src/assets/paymentpng/payment-QR.png", import.meta.url));
+const joyVacationQr = fileURLToPath(new URL("../../frontend/src/assets/QR/Joyvacation QR.jpeg", import.meta.url));
 const logoPath = fileURLToPath(new URL("../../frontend/src/assets/logo.webp", import.meta.url));
 const joyVacationLogoPath = fileURLToPath(new URL("../../frontend/src/assets/bill logo/Joy Vacation logo.png", import.meta.url));
 const eternalIndiaStampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Eternal India Stamp .png", import.meta.url));
@@ -14,7 +15,8 @@ async function invoiceAssets(logoKey) {
   if (!assetCache.has(logoKey)) {
     const selectedLogoPath = logoKey === "joy_vacation" ? joyVacationLogoPath : logoPath;
     const selectedStampPath = logoKey === "joy_vacation" ? joyVacationStampPath : eternalIndiaStampPath;
-    assetCache.set(logoKey, Promise.all([sharp(selectedLogoPath).png().toBuffer(), sharp(qr).png().toBuffer(), sharp(selectedStampPath).png().toBuffer()]).catch((error) => { assetCache.delete(logoKey); throw error; }));
+    const selectedQrPath = logoKey === "joy_vacation" ? joyVacationQr : eternalIndiaQr;
+    assetCache.set(logoKey, Promise.all([sharp(selectedLogoPath).png().toBuffer(), sharp(selectedQrPath).png().toBuffer(), sharp(selectedStampPath).png().toBuffer()]).catch((error) => { assetCache.delete(logoKey); throw error; }));
   }
   return assetCache.get(logoKey);
 }
@@ -23,6 +25,9 @@ async function invoiceAssets(logoKey) {
 // between the reserved, repeated letterhead and footer on subsequent A4 pages.
 export async function invoicePdf(invoice) {
   const [logo, paymentQr, stamp] = await invoiceAssets(invoice.logoKey), website = invoiceWebsite(invoice.logoKey), brandName = invoiceBrandName(invoice.logoKey);
+  const bank = invoice.logoKey === "joy_vacation"
+    ? { ...invoiceBankForBrand(invoice.logoKey), branch: invoice.companyBankDetails?.branch || invoiceBankForBrand(invoice.logoKey).branch, gstin: invoice.companyBankDetails?.gstin || "" }
+    : invoice.companyBankDetails;
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margins: { top: 125, left: 38, right: 38, bottom: 70 }, bufferPages: true, info: { Title: `Invoice ${invoice.invoiceNumber}`, Author: brandName } });
     const chunks = [];
@@ -64,6 +69,7 @@ export async function invoicePdf(invoice) {
       doc.registerFont("Invoice", font); doc.on("pageAdded", page); page();
       text("TO:", left, doc.y, 8, muted, { width });
       text(invoice.clientName, left, doc.y + 5, 13, ink, { width, lineGap: 2 });
+      if (invoice.agentName) text(`Agent Name: ${invoice.agentName}`, left, doc.y + 2, 8, muted, { width, lineGap: 2 });
       if (invoice.recipientDetails) text(invoice.recipientDetails, left, doc.y + 3, 9, muted, { width, lineGap: 2 });
       doc.y += 18;
       doc.font("Invoice").fontSize(9);
@@ -87,11 +93,11 @@ export async function invoicePdf(invoice) {
       const bankX = left + 187, bankWidth = width - 202;
       text("BANK ACCOUNT DETAILS", bankX, payY + 14, 9, plum, { width: bankWidth });
       let bankY = payY + 39;
-      for (const [key, label] of Object.entries(bankLabels)) {
+      for (const [key, label] of Object.entries(invoiceBankLabelsForBrand(invoice.logoKey, bank))) {
         doc.font("Invoice").fontSize(8);
-        const valueHeight = Math.max(14, doc.heightOfString(invoice.companyBankDetails[key], { width: bankWidth - 77 }));
+        const valueHeight = Math.max(14, doc.heightOfString(bank[key], { width: bankWidth - 77 }));
         text(`${label}:`, bankX, bankY, 8, muted, { width: 73 });
-        text(invoice.companyBankDetails[key], bankX + 77, bankY, 8, ink, { width: bankWidth - 77 });
+        text(bank[key], bankX + 77, bankY, 8, ink, { width: bankWidth - 77 });
         bankY += valueHeight + 3;
       }
       doc.y = payY + 187;

@@ -2,3 +2,101 @@
 @media(min-width:1400px){.dc-metrics{grid-template-columns:repeat(6,minmax(0,1fr))}.dc-metrics article{padding:15px 12px}.dc-metrics strong{font-size:21px}}
 @media(max-width:900px){.dc-heading{align-items:flex-start;flex-wrap:wrap}.dc-overview,.dc-card{padding:20px}.dc-tabs button{flex:1 1 140px}.dc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dc-chart .dc-heading{gap:15px}.dc-heading h1{font-size:26px}}
 @media(max-width:540px){.dc-overview,.dc-card{padding:16px;border-radius:12px}.dc-workspace{gap:17px}.dc-heading h2,.dc-record-summary h2{font-size:20px}.dc-heading{gap:12px}.dc-capacity{padding:14px}.dc-capacity>div:first-child{align-items:flex-start;flex-direction:column}.dc-capacity strong{font-size:22px}.dc-metrics{gap:9px}.dc-metrics article{padding:13px}.dc-metrics strong{font-size:21px}.dc-tabs{gap:4px;padding:6px}.dc-tabs button{flex:1 1 120px;font-size:10px;padding:8px}.dc-record-summary{align-items:flex-start;flex-direction:column}.dc-filters{padding:12px;gap:11px}.dc-filters label{flex:1 1 130px;min-width:0}.dc-actions>button{white-space:normal}.dc-record-actions>button{flex:1 1 135px}.dc-segments button{font-size:10px;padding:6px 7px}.dc-breakdown>div{grid-template-columns:90px 1fr 68px;gap:8px}.dc-pagination{flex-wrap:wrap}.dc-confirm-summary{grid-template-columns:1fr;gap:6px}.dc-confirm-summary dd{margin-bottom:9px}.dc-dialog{padding:20px}.dc-workspace input:not([type=checkbox]),.dc-workspace select{min-width:0;width:100%}}
+.dc-inventory {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #edf1f5;
+}
+.dc-inventory h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+.dc-inventory-details {
+  margin-top: 18px;
+}
+.dc-inventory-details summary {
+  width: fit-content;
+  color: #3575a4;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dc-inventory-details .dc-inventory {
+  margin-top: 12px;
+}
+.dc-storage-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+}
+.dc-storage-table th,
+.dc-storage-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #ecf1f5;
+  white-space: normal;
+}
+.dc-storage-table thead th {
+  background: #f6f9fc;
+  color: #4f6c81;
+  font-size: 11px;
+}
+.dc-storage-table th[scope="row"] {
+  max-width: none;
+  background: transparent;
+  color: #263c52;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.dc-storage-table tr > :not(:first-child) {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dc-storage-table tbody tr:last-child th,
+.dc-storage-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.dc-storage-table th small,
+.dc-storage-table td > small {
+  display: block;
+  margin-top: 4px;
+  color: #5c7387;
+  font-size: 11px;
+  font-weight: 400;
+}
+.dc-storage-table .dc-file-name {
+  font-family: ui-monospace, monospace;
+}
+.dc-file-heading {
+  margin: 22px 0 10px;
+}
+.dc-file-heading h3 {
+  margin-bottom: 4px;
+}
+.dc-file-heading label {
+  display: grid;
+  gap: 5px;
+  max-width: 100%;
+  color: #526c82;
+  font-size: 11px;
+  font-weight: 600;
+}
+.dc-file-heading select {
+  max-width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #dce6ef;
+  border-radius: 7px;
+  background: white;
+  color: #3d5b73;
+  font: inherit;
+  font-size: 12px;
+}
+.dc-file-heading select:focus-visible,
+.dc-inventory-details summary:focus-visible {
+  outline: 3px solid #90bce4;
+  outline-offset: 2px;
+}

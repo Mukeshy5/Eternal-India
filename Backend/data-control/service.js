@@ -9,8 +9,9 @@ import { createGzip, createGunzip } from "node:zlib";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { BSON } from "mongodb";
-import { catalog, businessCollections, assetCollections, CAPACITY, DAY, fail, ejson, bytesOf, sectionFor, buildFilter, storageStatus, publicRecord } from "./catalog.js";
+import { catalog, businessCollections, CAPACITY, DAY, fail, ejson, bytesOf, sectionFor, buildFilter, storageStatus, publicRecord } from "./catalog.js";
 import { createMongoBackupStore } from "./backup-store.js";
+import { databaseFileTotals, measureDatabaseFiles, storageInventory } from "./storage-inventory.js";
 
 const hash = value => createHash("sha256").update(value).digest("hex");
 const digest = doc => hash(ejson(doc));
@@ -23,12 +24,16 @@ const nextRun = (frequency, now) => { const next = new Date(now); if (frequency 
 export async function walkFiles(root) {
   const files = [];
   async function visit(dir) {
-    let entries; try { entries = await readdir(dir, { withFileTypes: true }); } catch (error) { if (error.code === "ENOENT" && dir === root) return; throw error; }
+    let entries; try { entries = await readdir(dir, { withFileTypes: true }); } catch (error) { if (error.code === "ENOENT") return; throw error; }
     for (const entry of entries) {
       const path = resolve(dir, entry.name);
       if (entry.isSymbolicLink()) throw fail(503, "Storage directories must not contain symbolic links.");
       if (entry.isDirectory()) await visit(path);
-      else if (entry.isFile()) { const info = await stat(path); files.push({ path, name: relative(root, path).split(sep).join("/"), bytes: info.size, modifiedAt: info.mtime }); }
+      else if (entry.isFile()) {
+        let info; try { info = await lstat(path); } catch (error) { if (error.code === "ENOENT") continue; throw error; }
+        if (info.isSymbolicLink()) throw fail(503, "Storage directories must not contain symbolic links.");
+        if (info.isFile()) files.push({ path, name: relative(root, path).split(sep).join("/"), bytes: info.size, modifiedAt: info.mtime });
+      }
     }
   }
   await visit(root); return files;
@@ -182,21 +187,18 @@ export function createDataControl({ db, config = {}, clock = () => new Date() })
     const externalBackupBytes = mongoBackups ? 0 : localBackupBytes;
     const temporaryBytes = tempFiles.reduce((sum, file) => sum + file.bytes, 0) + (mongoBackups ? localBackupBytes : 0);
     const usedBytes = databaseBytes + uploadedFilesBytes + temporaryBytes + externalBackupBytes;
-    return { stats, uploadFiles, tempFiles, databaseBytes, uploadedFilesBytes, temporaryBytes, externalBackupBytes, usedBytes };
+    return { stats, uploadFiles, tempFiles, backupFiles, databaseBytes, uploadedFilesBytes, temporaryBytes, externalBackupBytes, usedBytes };
   }
-  async function overview({ snapshot = false } = {}) {
-    const [usage, embedded, embeddedBackupBytes] = await Promise.all([
-      measureStorage(),
-      Promise.all(assetCollections.map(async name => {
-        const field = { staff: "photo", employment_letter_images: "bytes", employment_letters: "pdf" }[name] || "data";
-        return (await db.collection(name).aggregate([{ $group: { _id: null, bytes: { $sum: { $cond: [{ $eq: [{ $type: `$${field}` }, "binData"] }, { $binarySize: `$${field}` }, 0] } } } }]).toArray())[0]?.bytes || 0;
-      })),
-      backupStore.bytes(),
-    ]);
-    const { stats, databaseBytes, uploadedFilesBytes, temporaryBytes, externalBackupBytes, usedBytes } = usage;
+  async function overview({ snapshot = false, inventory } = {}) {
+    const [usage, databaseFiles] = await Promise.all([measureStorage(), measureDatabaseFiles(db)]);
+    const { stats, uploadFiles, tempFiles, backupFiles, databaseBytes, uploadedFilesBytes, temporaryBytes, externalBackupBytes, usedBytes } = usage;
+    const { embeddedUploadBytes, embeddedBackupBytes } = databaseFileTotals(databaseFiles);
     const backupBytes = externalBackupBytes + embeddedBackupBytes, percent = usedBytes / CAPACITY * 100;
-    const result = { capacityBytes: CAPACITY, usedBytes, availableBytes: Math.max(0, CAPACITY - usedBytes), databaseBytes, databaseDocumentBytes: stats.dataSize, databaseIndexBytes: stats.indexSize, databaseReusableBytes: stats.totalFreeStorageSize ?? stats.freeStorageSize ?? 0, uploadedFilesBytes, embeddedUploadBytes: embedded.reduce((a, b) => a + b, 0), temporaryBytes, backupBytes, embeddedBackupBytes, externalBackupBytes, backupStorage, percent, status: storageStatus(percent), warnings: [70, 80, 90, 95].filter(value => percent >= value), measuredAt: clock(), persistentBackupDirectoryConfigured: mongoBackups || Boolean(config.dataControl?.backupDirectory), note: "Embedded uploads and MongoDB backups are already included in database storage. Local backup caches count as temporary files. Deleted document bytes may remain allocated for reuse by MongoDB." };
+    const result = { capacityBytes: CAPACITY, usedBytes, availableBytes: Math.max(0, CAPACITY - usedBytes), databaseBytes, databaseDocumentBytes: stats.dataSize, databaseIndexBytes: stats.indexSize, databaseReusableBytes: stats.totalFreeStorageSize ?? stats.freeStorageSize ?? 0, uploadedFilesBytes, embeddedUploadBytes, temporaryBytes, backupBytes, embeddedBackupBytes, externalBackupBytes, backupStorage, percent, status: storageStatus(percent), warnings: [70, 80, 90, 95].filter(value => percent >= value), measuredAt: clock(), persistentBackupDirectoryConfigured: mongoBackups || Boolean(config.dataControl?.backupDirectory), note: "Embedded uploads and MongoDB backups are already included in database storage. Local backup caches count as temporary files. Deleted document bytes may remain allocated for reuse by MongoDB." };
     if (snapshot) { const hour = new Date(clock()); hour.setUTCMinutes(0, 0, 0); await db.collection("data_control_snapshots").updateOne({ _id: hour.toISOString() }, { $set: { ...result, at: clock() } }, { upsert: true }); }
+    if (inventory) Object.assign(result, await storageInventory(db, inventory, databaseBytes, databaseFiles, {
+      uploads: uploadFiles, temporary: tempFiles, [mongoBackups ? "backup-cache" : "backups"]: backupFiles,
+    }, mongoBackups));
     return result;
   }
   async function assertSpace(additional = 0) { const usage = await measureStorage(); if (usage.usedBytes + additional > CAPACITY) throw fail(507, "The 500 MB storage budget cannot fit this operation. Download and remove old verified backups, or export and safely delete eligible history."); return usage; }

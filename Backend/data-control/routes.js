@@ -4,6 +4,7 @@ import { authenticatePanel } from "../lib/panel-auth.js";
 import { catalog, fail } from "./catalog.js";
 import { exportRecords } from "./exports.js";
 import { inspectOptimization, optimizeStorage } from "./optimization.js";
+import { storageInventoryQuery } from "./storage-inventory.js";
 
 export function registerDataControl({ app, control, db, config, activityLog }) {
   const router = express.Router();
@@ -16,7 +17,10 @@ export function registerDataControl({ app, control, db, config, activityLog }) {
   router.use(rateLimit({ windowMs: 60000, limit: 120, standardHeaders: "draft-8", legacyHeaders: false }));
   const locked = action => async (req, res) => res.json(await control.withQueuedLock(check => action(req, check)));
   router.get("/catalog", (_req, res) => res.json({ sections: Object.entries(catalog).map(([key, value]) => ({ key, label: value.label, protected: Boolean(value.protected) })) }));
-  router.get("/storage", async (_req, res) => res.json(await control.overview()));
+  router.get("/storage", async (req, res) => {
+    const inventory = storageInventoryQuery(req.query);
+    res.set("Cache-Control", "private, no-store").json(await control.overview({ inventory }));
+  });
   router.get("/statistics", async (req, res) => res.json({ points: await control.history(req.query.period || "day") }));
   router.get("/records/:key", async (req, res) => res.json(await control.list(req.params.key, req.query)));
   router.post("/records/:key/export", async (req, res) => exportRecords(control, req.params.key, req.body.filter || {}, req.body.format, res, req.admin));

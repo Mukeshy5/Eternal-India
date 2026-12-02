@@ -19,7 +19,6 @@ export const businessCollections = [...new Set([
   "tour_promotions", "offer_images", "festival_decorations", "festival_schedules", "decoration_assets",
   "decoration_effects", "decoration_settings", "decoration_activity",
 ])];
-export const assetCollections = ["offer_images", "decoration_assets", "employment_letter_images", "staff", "employment_letters"];
 export const fail = (status, message) => Object.assign(new Error(message), { status, publicMessage: true });
 export const ejson = value => BSON.EJSON.stringify(value, { relaxed: false });
 export const parse = value => BSON.EJSON.parse(value, { relaxed: false });

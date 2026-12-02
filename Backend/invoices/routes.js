@@ -1,7 +1,7 @@
 import { ObjectId } from "mongodb";
 import { createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
-import { invoiceBank, invoiceToday } from "../../shared/invoices.js";
+import { invoiceBank, invoiceBankForBrand, invoicePaymentQrAsset, invoiceToday } from "../../shared/invoices.js";
 import { companyGstNumber } from "../../shared/gst.js";
 import { billingError, validObjectId } from "../vouchers/validation.js";
 import { officeCollection } from "../offices/models.js";
@@ -34,7 +34,28 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
   async function selectedBankDetails(body, previous) {
     const branchAddressId = typeof body?.branchAddressId === "string" ? body.branchAddressId : "";
     const gstId = typeof body?.gstId === "string" ? body.gstId : "";
-    if (!branchAddressId && !gstId && previous && !previous.branchAddressId && !previous.gstId) {
+    if (body?.logoKey === "joy_vacation") {
+      if (!validObjectId(branchAddressId)) {
+        throw billingError("Select an office address for the Branch details.", 400, { branchAddressId: "Select a saved office address." });
+      }
+      if (gstId && !validObjectId(gstId)) {
+        throw billingError("Choose a valid company GST number.", 400, { gstId: "Choose a saved company GST number." });
+      }
+      const [addressRecord, gstRecord] = await Promise.all([
+        db.collection(officeCollection).findOne({ _id: new ObjectId(branchAddressId) }),
+        gstId ? db.collection("gst_rates").findOne({ _id: new ObjectId(gstId) }) : null,
+      ]);
+      const address = addressRecord?.address || (previous?.branchAddressId === branchAddressId ? previous.companyBankDetails?.branch : "");
+      if (!address) {
+        throw billingError("The selected office address is no longer available. Refresh your selections.", 400, { branchAddressId: "Select an existing office address." });
+      }
+      const gstin = gstRecord ? companyGstNumber(gstRecord) : gstId && previous?.gstId === gstId ? previous.companyBankDetails?.gstin : "";
+      if (gstId && !gstin) {
+        throw billingError("The selected GST number is no longer available. Refresh your selections.", 400, { gstId: "Choose an existing company GST number." });
+      }
+      return { branchAddressId, gstId, companyBankDetails: { ...invoiceBankForBrand(body.logoKey), branch: address, gstin } };
+    }
+    if (!branchAddressId && !gstId && previous && !previous.branchAddressId && !previous.gstId && previous.logoKey === body?.logoKey) {
       return { branchAddressId, gstId, companyBankDetails: previous.companyBankDetails };
     }
     if (!validObjectId(branchAddressId) || !validObjectId(gstId)) {
@@ -117,7 +138,7 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
     }
     if (reservation.hash !== hash) throw billingError("This save request already belongs to different invoice details. Reopen the form to create another invoice.", 409);
     if (reservation.deletedAt) throw billingError("This invoice was deleted. Start a new invoice to issue another number.", 410);
-    const now = new Date(), invoice = { _id: reservation._id, ...fields, invoiceNumber: reservation.invoiceNumber, paymentQrAsset: "payment-QR", createdBy, updatedBy: createdBy, ...(staffMode ? { authorizedStaffIds: [req.employee._id.toString()] } : {}), createdAt: reservation.createdAt, updatedAt: now, version: 1, requestKey };
+    const now = new Date(), invoice = { _id: reservation._id, ...fields, invoiceNumber: reservation.invoiceNumber, paymentQrAsset: invoicePaymentQrAsset(fields.logoKey), createdBy, updatedBy: createdBy, ...(staffMode ? { authorizedStaffIds: [req.employee._id.toString()] } : {}), createdAt: reservation.createdAt, updatedAt: now, version: 1, requestKey };
     let created = true;
     try { await records.insertOne(invoice); }
     catch (error) { if (error.code !== 11000) throw error; created = false; }
@@ -133,7 +154,7 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
     if (staffMode && (previous.createdBy?.id !== req.staffAccount._id.toString() || previous.createdBy?.role !== "staff")) throw billingError("You can only edit invoices created by your Staff account.", 403);
     const fields = { ...validateInvoice(req.body), ...await selectedInvoiceAddress(req.body, previous), ...await selectedBankDetails(req.body, previous) };
     if (!Number.isInteger(req.body.version) || req.body.version !== previous.version) throw billingError("This invoice changed in another panel. Reload it before editing.", 409);
-    const invoice = await records.findOneAndUpdate({ _id: previous._id, version: req.body.version }, { $set: { ...fields, updatedBy: actor(req), updatedAt: new Date() }, $inc: { version: 1 } }, { returnDocument: "after" });
+    const invoice = await records.findOneAndUpdate({ _id: previous._id, version: req.body.version }, { $set: { ...fields, paymentQrAsset: invoicePaymentQrAsset(fields.logoKey), updatedBy: actor(req), updatedAt: new Date() }, $inc: { version: 1 } }, { returnDocument: "after" });
     if (!invoice) throw billingError("This invoice changed or was deleted. Reload it before editing.", 409);
     await realtime?.invoicesChanged("updated", invoice._id);
     res.json({ invoice: publicInvoice(invoice, req) });

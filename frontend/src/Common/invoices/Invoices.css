@@ -75,6 +75,7 @@
 .invoice-recipient { margin-bottom: 24px; }
 .invoice-recipient > strong { font-size: 15px; }
 .invoice-recipient p { white-space: pre-wrap; margin-top: 7px; }
+.invoice-recipient .invoice-agent-name { color: #728097; font-size: 9px; margin-top: 4px; }
 .invoice-document-table { overflow-x: auto; }
 .invoice-document table { border-collapse: collapse; width: 100%; min-width: 340px; font-size: 11px; }
 .invoice-document :is(th,td) { padding: 12px 8px; text-align: right; vertical-align: top; }

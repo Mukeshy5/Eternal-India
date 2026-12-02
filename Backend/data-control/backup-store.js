@@ -37,9 +37,5 @@ export function createMongoBackupStore(db) {
       await db.collection(`${backupBucketName}.files`).deleteOne({ _id: id });
       await db.collection(`${backupBucketName}.chunks`).deleteMany({ files_id: id });
     },
-    async bytes() {
-      const totals = await db.collection(`${backupBucketName}.files`).aggregate([{ $group: { _id: null, bytes: { $sum: "$length" } } }]).toArray();
-      return totals[0]?.bytes || 0;
-    },
   };
 }

@@ -52,16 +52,23 @@ try {
   await act(async () => window.dispatchEvent(new window.Event("journey-voucher-options-changed")));
   const select = (name, value) => { const element = container.querySelector(`[name="${name}"]`); assert.ok(element, name); element.value = value; element.dispatchEvent(new win.Event("change", { bubbles: true })); };
   await waitFor(() => container.querySelector('[name="headerAddressId"] option[value="' + address._id + '"]') && container.querySelector('[name="branchAddressId"] option[value="' + branch._id + '"]') && container.querySelector('[name="gstId"] option[value="' + gst._id + '"]'), "invoice header address, bank address and GST options");
-  await act(async () => { input("clientName", "Invoice UI Client"); input("totalPerson", "4"); input("totalAmount", "15000"); select("headerAddressId", address._id); select("branchAddressId", branch._id); select("gstId", gst._id); select("logoKey", "joy_vacation"); input("recipientDetails", "Accounts\nNew Delhi"); });
+  await act(async () => { input("clientName", "Invoice UI Client"); input("agentName", "Invoice UI Agent"); input("totalPerson", "4"); input("totalAmount", "15000"); select("headerAddressId", address._id); select("branchAddressId", branch._id); select("logoKey", "joy_vacation"); select("gstId", gst._id); input("recipientDetails", "Accounts\nNew Delhi"); });
   assert.ok(container.querySelector("output").textContent.includes("15,000.00"), "the entered total does not multiply by the person count");
   assert.ok(container.querySelector(".invoice-letterhead img").src.includes("Joy"), "Joy Vacation logo changes the live invoice preview");
   assert.ok(container.querySelector(".invoice-document-watermark").src.includes("Joy"), "Joy Vacation logo changes the live invoice watermark");
   assert.ok(container.querySelector(".invoice-signature img").src.includes("Joy%20Vacation%20Stamp"), "Joy Vacation selection uses its matching stamp");
   assert.ok(container.querySelector(".invoice-document").textContent.includes("https://www.joy-vacation.com"), "Joy Vacation website appears in the printout");
-  assert.ok(container.querySelector(".invoice-document").textContent.includes("921020029366590")); assert.ok(container.querySelector(".invoice-qr img").src.includes("payment-QR.png")); assert.doesNotMatch(container.querySelector(".invoice-document").textContent, /PVT\.? LTD|Pvt\.? Ltd|Private|Limited/);
-  assert.ok(container.querySelector(".invoice-company-address").textContent.includes("Invoice UI Office, New Delhi")); assert.ok(container.querySelector(".invoice-bank").textContent.includes("Invoice Bank Branch, Dwarka")); assert.ok(container.querySelector(".invoice-document").textContent.includes("07ABCDE1234F1Z5"));
+  assert.ok(container.querySelector(".invoice-recipient").textContent.includes("Invoice UI Agent"), "Agent name appears after the guest name in the invoice preview");
+  assert.ok(container.querySelector('[name="branchAddressId"]'), "Joy Vacation keeps the required branch address selector");
+  assert.equal(container.querySelector('[name="gstId"]').required, false, "Joy Vacation displays an optional GST selector");
+  const documentText = container.querySelector(".invoice-document").textContent;
+  assert.ok(documentText.includes("JOY VACATION PRIVATE LIMITED")); assert.ok(documentText.includes("HDFC"));
+  assert.ok(documentText.includes("50200070451334")); assert.ok(documentText.includes("HDFC0003756"));
+  assert.ok(container.querySelector(".invoice-qr img").src.includes("Joyvacation%20QR.jpeg"));
+  assert.ok(documentText.includes("Invoice Bank Branch, Dwarka")); assert.ok(documentText.includes("07ABCDE1234F1Z5"));
+  assert.ok(container.querySelector(".invoice-company-address").textContent.includes("Invoice UI Office, New Delhi"));
   await submit(); await waitFor(() => container.querySelector(".invoice-detail") && !container.querySelector(".invoice-detail button").disabled, "invoice saved through UI");
-  let saved = await db.collection("billing_invoices").findOne(); assert.equal(saved.totalAmount, 15000); assert.equal(saved.totalPerson, 4); assert.equal(saved.companyAddress, "Invoice UI Office, New Delhi"); assert.equal(saved.companyBankDetails.branch, "Invoice Bank Branch, Dwarka"); assert.equal(saved.companyBankDetails.gstin, "07ABCDE1234F1Z5"); assert.equal(saved.recipientDetails, "Accounts\nNew Delhi"); assert.equal(saved.logoKey, "joy_vacation");
+  let saved = await db.collection("billing_invoices").findOne(); assert.equal(saved.totalAmount, 15000); assert.equal(saved.totalPerson, 4); assert.equal(saved.companyAddress, "Invoice UI Office, New Delhi"); assert.equal(saved.companyBankDetails.accountName, "JOY VACATION PRIVATE LIMITED"); assert.equal(saved.companyBankDetails.bankName, "HDFC"); assert.equal(saved.companyBankDetails.branch, "Invoice Bank Branch, Dwarka"); assert.equal(saved.companyBankDetails.accountNumber, "50200070451334"); assert.equal(saved.companyBankDetails.ifsc, "HDFC0003756"); assert.equal(saved.companyBankDetails.gstin, "07ABCDE1234F1Z5"); assert.equal(saved.paymentQrAsset, "Joyvacation QR"); assert.equal(saved.gstId, gst._id); assert.equal(saved.agentName, "Invoice UI Agent"); assert.equal(saved.recipientDetails, "Accounts\nNew Delhi"); assert.equal(saved.logoKey, "joy_vacation");
   await click("Download PDF", container.querySelector(".invoice-detail")); await waitFor(() => downloads.length === 1 && !container.querySelector(".invoice-detail button").disabled, "PDF download"); assert.equal(downloads[0], `Invoice-${saved.invoiceNumber}.pdf`);
   await click("PDF preview"); await waitFor(() => win.document.querySelector('[role="dialog"] iframe'), "shared PDF print preview");
   await act(async () => win.document.querySelector('[role="dialog"] iframe').dispatchEvent(new win.Event("load")));
@@ -88,7 +95,7 @@ try {
     await waitFor(() => container.textContent.includes("Invoice deleted successfully.") && !container.querySelector(".invoice-table tbody tr"), "row removed before the register reload completes");
   } finally { deletion.resolve(); refresh.resolve(); }
   await waitFor(async () => await db.collection("billing_invoices").countDocuments() === 0 && !!container.querySelector(".invoice-empty"), "confirmed deletion"); assert.equal(confirms, before + 1);
-  console.log("Invoice UI verified: both panel routes, live calculation, persistence, original QR, PDF download/preview, realtime cross-panel updates, editing, search and confirmed deletion.");
+  console.log("Invoice UI verified: both panel routes, live calculation, Joy Vacation QR and bank details, persistence, PDF download/preview, realtime cross-panel updates, editing, search and confirmed deletion.");
 } finally {
   await act(async () => root.unmount()); await win.happyDOM.abort(); globalThis.fetch = nativeFetch; URL.createObjectURL = createURL; URL.revokeObjectURL = revokeURL;
   for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }
