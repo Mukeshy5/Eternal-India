@@ -150,7 +150,8 @@ export async function verifyVoucher(server) {
     const dialog = testWindow.document.querySelector('[role="dialog"]'); assert.ok(dialog); const frame = dialog.querySelector("iframe");
     Object.defineProperty(frame, "contentWindow", { configurable: true, value: { focus() {}, print() { prints++; } } }); // happy-dom has no blob PDF frame window.
     await act(async () => frame.dispatchEvent(new testWindow.Event("load")));
-    await act(async () => button("Print voucher", dialog).click()); assert.equal(prints, 1, "prints isolated PDF frame");
+    assert.equal(prints, 1, "Print opens the native print dialog without downloading");
+    await act(async () => button("Print voucher", dialog).click()); assert.equal(prints, 2, "preview can still print manually");
     await act(async () => button("Close preview", dialog).click()); assert.equal(testWindow.document.querySelector('[role="dialog"]'), null);
     for (const label of ["Export Excel", "Export PDF"]) await act(async () => button(label).click());
     assert.ok(downloads.includes("journey-voucher-history.xlsx")); assert.ok(downloads.includes("journey-voucher-history.pdf"));

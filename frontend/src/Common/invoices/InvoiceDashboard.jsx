@@ -214,7 +214,7 @@ export default function InvoiceDashboard({
       if (!active.current) return;
       if (action === "download")
         downloadVoucherFile(blob, invoicePdfFilename(invoice.invoiceNumber));
-      else setPreview({ blob, invoiceNumber: invoice.invoiceNumber });
+      else setPreview({ key: crypto.randomUUID(), blob, invoiceNumber: invoice.invoiceNumber, autoPrint: action === "print" });
     });
   }
   const closePreview = useCallback(() => setPreview(null), []);
@@ -252,7 +252,7 @@ export default function InvoiceDashboard({
         <button
           type="button"
           disabled={busy}
-          onClick={() => pdf(invoice, "preview")}
+          onClick={() => pdf(invoice, "print")}
         >
           Print
         </button>
@@ -546,7 +546,10 @@ export default function InvoiceDashboard({
       )}
       {preview && (
         <VoucherPdfPreview
-          {...preview}
+          key={preview.key}
+          blob={preview.blob}
+          invoiceNumber={preview.invoiceNumber}
+          autoPrint={preview.autoPrint}
           onClose={closePreview}
           printLabel="Print invoice"
           filename={invoicePdfFilename(preview.invoiceNumber)}

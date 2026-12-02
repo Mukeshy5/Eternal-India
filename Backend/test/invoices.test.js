@@ -15,9 +15,12 @@ import { invoiceCollection } from "../invoices/model.js";
 
 test("invoice totals use integer paise and remain independent of person count", () => {
   assert.deepEqual(calculateInvoice(4, "15000"), { totalPerson: 4, totalAmount: 15000, totalPaise: 1500000 });
+  assert.deepEqual(calculateInvoice(4, "60000", "18"), { totalPerson: 4, totalAmount: 70800, totalPaise: 7080000, baseAmount: 60000, gstPercent: 18, gstPaise: 1080000 });
+  assert.equal(calculateInvoice(1, "0.03", "50").gstPaise, 2, "GST rounds to the nearest paise");
   assert.equal(calculateInvoice(4, "15000").totalAmount, 15000);
   assert.equal(calculateInvoice(3, "0.10").totalPaise, 10);
   for (const [people, amount] of [[0, 10], [-1, 10], [1.5, 10], [true, 10], [1, 0], [1, "1.001"], [1, "1e3"], [1, {}], [999999, "10000000000.00"]]) assert.equal(calculateInvoice(people, amount), null);
+  for (const gstPercent of ["", "-1", "100.01", "1.001", {}]) assert.equal(calculateInvoice(1, "100", gstPercent), null);
 });
 
 test("invoice APIs persist manual numbers, authorize, synchronize and generate PDFs", async (t) => {
@@ -106,8 +109,8 @@ test("invoice APIs persist manual numbers, authorize, synchronize and generate P
     });
     await t.test("cross-panel updates preserve number, audit identity and reject stale writes", async () => {
       const old = invoice;
-      invoice = (await json(`/technical/invoices/${invoice._id}`, { method: "PUT", auth: technicalCookie, body: { ...base, clientName: "Updated client", totalPerson: 3, totalAmount: "100.10", invoiceNumber: "forged", version: invoice.version } })).invoice;
-      assert.equal(invoice.totalAmount, 100.1); assert.equal(invoice.invoiceNumber, old.invoiceNumber); assert.deepEqual(invoice.createdBy, old.createdBy); assert.equal(invoice.updatedBy.email, "invoice-tech@example.com"); assert.equal(invoice.version, 2);
+      invoice = (await json(`/technical/invoices/${invoice._id}`, { method: "PUT", auth: technicalCookie, body: { ...base, clientName: "Updated client", totalPerson: 3, baseAmount: "100.10", gstPercent: "18", invoiceNumber: "forged", version: invoice.version } })).invoice;
+      assert.equal(invoice.totalAmount, 118.12); assert.equal(invoice.baseAmount, 100.1); assert.equal(invoice.gstPercent, 18); assert.equal(invoice.gstPaise, 1802); assert.equal(invoice.invoiceNumber, old.invoiceNumber); assert.deepEqual(invoice.createdBy, old.createdBy); assert.equal(invoice.updatedBy.email, "invoice-tech@example.com"); assert.equal(invoice.version, 2);
       assert.equal((await request(`/invoices/${invoice._id}`, { method: "PUT", body: { ...base, version: 1 } })).status, 409);
       assert.equal((await request(`/invoices/${invoice._id}`, { method: "DELETE", body: { version: 1 } })).status, 409);
       assert.ok(await db.collection("enquiry_events").findOne({ type: "invoice-change", invoiceId: invoice._id, action: "updated" }));
@@ -116,7 +119,8 @@ test("invoice APIs persist manual numbers, authorize, synchronize and generate P
       const initialBytes = await pdf(invoice._id, "invoice-a4.pdf", "Invoice-EI-QA-001.pdf");
       const repeated = await request(`/technical/invoices/${invoice._id}/pdf`);
       assert.deepEqual(Buffer.from(await repeated.arrayBuffer()), initialBytes, "repeated prints reuse the same generated PDF");
-      invoice = (await json(`/technical/invoices/${invoice._id}`, { method: "PUT", auth: technicalCookie, body: { ...base, clientName: "Cache invalidation client", version: invoice.version } })).invoice;
+      invoice = (await json(`/technical/invoices/${invoice._id}`, { method: "PUT", auth: technicalCookie, body: { ...base, clientName: "Cache invalidation client", baseAmount: "100.10", gstPercent: null, version: invoice.version } })).invoice;
+      assert.equal(invoice.totalAmount, 100.1); assert.equal(invoice.baseAmount, undefined); assert.equal(invoice.gstPercent, undefined); assert.equal(invoice.gstPaise, undefined);
       const regenerated = await pdf(invoice._id, "invoice-a4-updated.pdf", "Invoice-EI-QA-001.pdf");
       assert.notDeepEqual(regenerated, initialBytes, "an updated invoice version generates a fresh PDF");
       const unicode = (await create({ invoiceNumber: "QA-UNICODE", clientName: "हिंदी ग्राहक", recipientDetails: "दिल्ली ".repeat(500), notes: "हिंदी ".repeat(900) })).invoice;

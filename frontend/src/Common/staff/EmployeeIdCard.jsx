@@ -25,7 +25,7 @@ export function printIdCard(blob, signal) {
       } catch (error) { cleanup(); reject(error); }
     };
     frame.srcdoc = idCardPrintHtml(url);
-    timeout = setTimeout(() => { cleanup(); reject(new Error("The print view did not load. Download the PDF and print at actual size.")); }, 15000);
+    timeout = setTimeout(() => { cleanup(); reject(new Error("The print view did not load. Please retry the print action.")); }, 15000);
     document.body.append(frame);
   });
 }

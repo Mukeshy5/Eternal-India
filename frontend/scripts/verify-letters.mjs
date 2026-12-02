@@ -95,11 +95,12 @@ export async function verifyLetters(vite) {
     assert.equal(joining.company.certificationImageId, savedCompany.company.certificationImageId);
     await waitFor(() => container.querySelector(".letter-document-footer img"), "saved joining letter certification visible");
     await click("Download PDF"); await waitFor(() => blobs.length >= 2, "stored PDF downloaded"); assert.equal(blobs.at(-1).type, "application/pdf");
-    await click("Preview PDF & print"); await waitFor(() => testWindow.document.querySelector(".letter-pdf-dialog iframe"), "saved PDF preview");
+    await click("Print"); await waitFor(() => testWindow.document.querySelector(".letter-pdf-dialog iframe"), "saved PDF print view");
     const iframe = testWindow.document.querySelector(".letter-pdf-dialog iframe"); let printed = 0;
     Object.defineProperty(iframe, "contentWindow", { configurable: true, value: { focus() {}, print() { printed++; } } });
     await act(async () => iframe.dispatchEvent(new testWindow.Event("load")));
-    await click("Print", testWindow.document.querySelector(".letter-pdf-dialog")); assert.equal(printed, 1);
+    assert.equal(printed, 1, "Print opens the native print dialog without downloading");
+    await click("Print", testWindow.document.querySelector(".letter-pdf-dialog")); assert.equal(printed, 2, "PDF preview can still print manually");
     await click("Close preview", testWindow.document.querySelector(".letter-pdf-dialog"));
     await click("Back to history"); await waitFor(() => container.querySelector(".letter-table"), "history saved record");
     const experienceNav = [...container.querySelectorAll(".panel-navigation button")].find((item) => item.textContent.endsWith("Experience Letter")); await act(async () => experienceNav.click());

@@ -3,7 +3,7 @@ import { billingError, validDate } from "../vouchers/validation.js";
 
 const invoiceNumberFormat = new RegExp(invoiceNumberPattern);
 
-export function validateInvoice(body, { requireInvoiceNumber = false } = {}) {
+export function validateInvoice(body, { requireInvoiceNumber = false, defaultInvoiceType = "invoice" } = {}) {
   const fields = {}, errors = {};
   if (requireInvoiceNumber) {
     const invoiceNumber = typeof body?.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
@@ -20,14 +20,16 @@ export function validateInvoice(body, { requireInvoiceNumber = false } = {}) {
   }
   fields.invoiceDate = body?.invoiceDate;
   if (!validDate(fields.invoiceDate)) errors.invoiceDate = "Enter a valid date between 1900 and 2199.";
-  fields.invoiceType = body?.invoiceType ?? "invoice";
+  fields.invoiceType = body?.invoiceType ?? defaultInvoiceType;
   if (!["invoice", "tax_invoice"].includes(fields.invoiceType)) errors.invoiceType = "Choose Invoice or Tax Invoice.";
   fields.logoKey = body?.logoKey ?? "eternal_india";
   if (!validInvoiceLogoKey(fields.logoKey)) errors.logoKey = "Choose Eternal India or Joy Vacation.";
-  const price = calculateInvoice(body?.totalPerson, body?.totalAmount);
+  const baseAmount = body?.baseAmount ?? body?.totalAmount;
+  const price = calculateInvoice(body?.totalPerson, baseAmount, body?.gstPercent);
   if (!price) {
     if (!calculateInvoice(body?.totalPerson, "1")) errors.totalPerson = "Enter a whole number of persons from 1 to 999999.";
-    if (!calculateInvoice(1, body?.totalAmount)) errors.totalAmount = "Enter a total amount from INR 0.01 to INR 9,999,999,999.99 with up to two decimal places.";
+    if (!calculateInvoice(1, baseAmount)) errors.baseAmount = "Enter an amount from INR 0.01 to INR 9,999,999,999.99 with up to two decimal places.";
+    if (!calculateInvoice(1, "1", body?.gstPercent)) errors.gstPercent = "Enter a GST percentage from 0 to 100 with up to two decimal places.";
   }
   if (Object.keys(errors).length) throw billingError("Check the highlighted invoice fields.", 400, errors);
   return { ...fields, ...price };

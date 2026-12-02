@@ -84,13 +84,21 @@ async function renderInvoicePdf(invoice) {
       doc.y += 18;
       doc.font("Invoice").fontSize(9);
       const descriptionHeight = doc.heightOfString(invoice.description, { width: 235, lineGap: 2 });
-      const rowHeight = Math.max(38, descriptionHeight + 18), tableHeight = 25 + rowHeight + 43;
+      const rowHeight = Math.max(38, descriptionHeight + 18);
+      const hasGst = invoice.gstPercent !== undefined && invoice.gstPercent !== null;
+      const gstRowHeight = hasGst ? 20 : 0, tableHeight = 25 + rowHeight + gstRowHeight + 43;
       ensure(tableHeight + 14);
       const tableY = doc.y, xs = [left + 12, left + 335, left + 415], ws = [305, 62, 92];
       doc.roundedRect(left, tableY, width, 25, 3).fill("#f2f4f8");
       ["Description", "Persons", "Amount"].forEach((label, i) => text(label, xs[i], tableY + 7, 8, muted, { width: ws[i], align: i ? "right" : "left" }));
-      [invoice.description, invoice.totalPerson, invoiceMoney(invoice.totalAmount)].forEach((value, i) => text(value, xs[i], tableY + 35, 9, ink, { width: ws[i], align: i ? "right" : "left", lineGap: 2 }));
-      const totalY = tableY + 25 + rowHeight;
+      [invoice.description, invoice.totalPerson, invoiceMoney(invoice.baseAmount ?? invoice.totalAmount)].forEach((value, i) => text(value, xs[i], tableY + 35, 9, ink, { width: ws[i], align: i ? "right" : "left", lineGap: 2 }));
+      if (hasGst) {
+        const gstY = tableY + 25 + rowHeight + 4;
+        text(`GST @ ${invoice.gstPercent}%`, xs[0], gstY, 8, muted, { width: ws[0] });
+        text("—", xs[1], gstY, 8, muted, { width: ws[1], align: "right" });
+        text(invoiceMoney((invoice.gstPaise || 0) / 100), xs[2], gstY, 8, muted, { width: ws[2], align: "right" });
+      }
+      const totalY = tableY + 25 + rowHeight + gstRowHeight;
       rule(totalY); text("TOTAL AMOUNT", left + 245, totalY + 11, 9, muted, { width: 120 });
       text(invoiceMoney(invoice.totalAmount), left + 365, totalY + 8, 15, plum, { width: width - 377, align: "right" });
       doc.y = totalY + 49;

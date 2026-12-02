@@ -46,12 +46,24 @@ const invoiceDateFormatter = new Intl.DateTimeFormat("en-IN", { day: "2-digit", 
 export const invoiceToday = () => indiaDateFormatter.format(new Date());
 export const invoiceMoney = (amount) => invoiceMoneyFormatter.format(amount || 0);
 export const invoiceDateLabel = (value) => value ? invoiceDateFormatter.format(new Date(`${value}T00:00:00Z`)) : "";
+export const invoiceBasePaiseMax = 999999999999;
+
 // Monetary values are validated and represented in integer paise on both sides of the API.
-export function calculateInvoice(totalPerson, totalAmount) {
-  if (!["string", "number"].includes(typeof totalPerson) || !["string", "number"].includes(typeof totalAmount)) return null;
-  const quantity = String(totalPerson), amount = String(totalAmount);
+export function calculateInvoice(totalPerson, baseAmount, gstPercent = null) {
+  if (!["string", "number"].includes(typeof totalPerson) || !["string", "number"].includes(typeof baseAmount)) return null;
+  const quantity = String(totalPerson), amount = String(baseAmount);
   if (!/^[1-9]\d{0,5}$/.test(quantity) || !/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)) return null;
-  const [whole, fraction = ""] = amount.split("."), totalPaise = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-  if (!totalPaise || !Number.isSafeInteger(totalPaise) || totalPaise > 999999999999) return null;
-  return { totalPerson: Number(quantity), totalAmount: totalPaise / 100, totalPaise };
+  const [whole, fraction = ""] = amount.split(".");
+  const basePaise = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  if (!basePaise || basePaise > invoiceBasePaiseMax) return null;
+
+  const price = { totalPerson: Number(quantity), totalAmount: basePaise / 100, totalPaise: basePaise };
+  if (gstPercent === null) return price;
+  if (!["string", "number"].includes(typeof gstPercent) || !/^(?:\d{1,3}(?:\.\d{1,2})?|\.\d{1,2})$/.test(String(gstPercent))) return null;
+  const [gstWhole, gstFraction = ""] = String(gstPercent).split(".");
+  const gstBasisPoints = Number(gstWhole) * 100 + Number(gstFraction.padEnd(2, "0"));
+  if (gstBasisPoints > 10000) return null;
+  const gstPaise = Number((BigInt(basePaise) * BigInt(gstBasisPoints) + 5000n) / 10000n);
+  const totalPaise = basePaise + gstPaise;
+  return { ...price, baseAmount: basePaise / 100, gstPercent: gstBasisPoints / 100, gstPaise, totalAmount: totalPaise / 100, totalPaise };
 }

@@ -108,7 +108,7 @@ export async function verifyOfficeVouchers(vite) {
     await waitFor(() => container.querySelector(".billing-document")?.textContent.includes(second.address), "saved address and meal plan survive master deletion"); assert.ok(container.querySelector(".billing-document").textContent.includes("AP - Breakfast + Lunch + Dinner"));
     await click("Print", container.querySelector(".billing-detail")); await waitFor(() => win.document.querySelector('[role="dialog"] iframe'), "saved voucher PDF print preview");
     const frame = win.document.querySelector('[role="dialog"] iframe'); let printed = 0; Object.defineProperty(frame, "contentWindow", { configurable: true, value: { focus() {}, print() { printed++; } } });
-    await act(async () => frame.dispatchEvent(new win.Event("load"))); await click("Print voucher", win.document.querySelector('[role="dialog"]')); assert.equal(printed, 1); await click("Close preview", win.document.querySelector('[role="dialog"]'));
+    await act(async () => frame.dispatchEvent(new win.Event("load"))); assert.equal(printed, 1, "Print opens the native print dialog without downloading"); await click("Close preview", win.document.querySelector('[role="dialog"]'));
     console.log("PASS real Admin/Technical address CRUD, number-only GST, Socket.IO office updates, voucher office/meal selection, save/edit/history/filter/download/print, and snapshot retention after address deletion");
   } finally {
     await act(async () => root.unmount()); await backend.enquirySystem.stop(); await backend.decorationScheduler.stop(); await backend.drainSessions();

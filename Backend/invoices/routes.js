@@ -162,7 +162,13 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
     if (staffMode && (previous.createdBy?.id !== req.staffAccount._id.toString() || previous.createdBy?.role !== "staff")) throw billingError("You can only edit invoices created by your Staff account.", 403);
     const fields = { ...validateInvoice(req.body), ...await selectedInvoiceAddress(req.body, previous), ...await selectedBankDetails(req.body, previous) };
     if (!Number.isInteger(req.body.version) || req.body.version !== previous.version) throw billingError("This invoice changed in another panel. Reload it before editing.", 409);
-    const invoice = await records.findOneAndUpdate({ _id: previous._id, version: req.body.version }, { $set: { ...fields, paymentQrAsset: invoicePaymentQrAsset(fields.logoKey), updatedBy: actor(req), updatedAt: new Date() }, $inc: { version: 1 } }, { returnDocument: "after" });
+    const unsetPriceFields = fields.gstPercent === undefined ? { baseAmount: "", gstPercent: "", gstPaise: "" } : null;
+    const update = {
+      $set: { ...fields, paymentQrAsset: invoicePaymentQrAsset(fields.logoKey), updatedBy: actor(req), updatedAt: new Date() },
+      ...(unsetPriceFields ? { $unset: unsetPriceFields } : {}),
+      $inc: { version: 1 },
+    };
+    const invoice = await records.findOneAndUpdate({ _id: previous._id, version: req.body.version }, update, { returnDocument: "after" });
     if (!invoice) throw billingError("This invoice changed or was deleted. Reload it before editing.", 409);
     await realtime?.invoicesChanged("updated", invoice._id);
     res.json({ invoice: publicInvoice(invoice, req) });

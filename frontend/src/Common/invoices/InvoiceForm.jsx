@@ -12,7 +12,9 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     clientName: invoice?.clientName || "",
     agentName: invoice?.agentName || "",
     totalPerson: String(invoice?.totalPerson || ""),
-    totalAmount: String(invoice?.totalAmount ?? ""),
+    baseAmount: String(invoice?.baseAmount ?? invoice?.totalAmount ?? ""),
+    addGst: invoice?.gstPercent !== undefined && invoice?.gstPercent !== null,
+    gstPercent: invoice?.gstPercent == null ? "" : String(invoice.gstPercent),
     headerAddressId: invoice?.headerAddressId || "",
     branchAddressId: invoice?.branchAddressId || "",
     gstId: invoice?.gstId || "",
@@ -26,7 +28,8 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
   const [requestId] = useState(() => crypto.randomUUID()), heading = useRef(null);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   usePanelNavigationGuard(dirty, busy);
-  const price = calculateInvoice(form.totalPerson, form.totalAmount);
+  const basePrice = calculateInvoice(form.totalPerson, form.baseAmount);
+  const price = form.addGst ? calculateInvoice(form.totalPerson, form.baseAmount, form.gstPercent) : basePrice;
   const change = (event) => setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
   useEffect(() => {
     const controller = new AbortController();
@@ -76,7 +79,8 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     const bankSelectionValid = form.logoKey === "joy_vacation" ? !!form.branchAddressId : legacyBankSnapshot && !form.branchAddressId && !form.gstId || form.branchAddressId && form.gstId;
     const legacyHeaderAddress = invoice && !invoice.headerAddressId;
     const headerSelectionValid = legacyHeaderAddress && !form.headerAddressId || form.headerAddressId;
-    if (price && bankSelectionValid && headerSelectionValid) onSave({ ...form, ...price, ...(invoice ? { version: invoice.version } : { requestId }) });
+    const { addGst, ...invoiceFields } = form;
+    if (price && bankSelectionValid && headerSelectionValid) onSave({ ...invoiceFields, gstPercent: addGst ? form.gstPercent : null, ...price, ...(invoice ? { version: invoice.version } : { requestId }) });
     else heading.current?.focus();
   }
   const field = (name, label, props = {}, multiline = false) => <label className={`invoice-field ${multiline ? "invoice-field-wide" : ""}`} key={name}><span>{label}</span>{multiline ? <textarea name={name} value={form[name]} onChange={change} rows={name === "notes" ? 7 : 3} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `invoice-error-${name}` : undefined} {...props} /> : <input name={name} value={form[name]} onChange={change} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `invoice-error-${name}` : undefined} {...props} />}{errors[name] && <small id={`invoice-error-${name}`} role="alert">{errors[name]}</small>}</label>;
@@ -101,12 +105,13 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     <fieldset disabled={busy}><div className="invoice-form-grid">
       {field("invoiceNumber", invoice ? "Invoice number" : "Invoice number *", { required: !invoice, readOnly: !!invoice, maxLength: invoiceNumberMaxLength })}
       {field("invoiceDate", "Invoice date *", { type: "date", required: true, min: "1900-01-01", max: "2199-12-31" })}
-      <label className="invoice-field"><span>Invoice type</span><select name="invoiceType" value={form.invoiceType} onChange={change}><option value="invoice">Invoice</option><option value="tax_invoice">Tax Invoice</option></select>{errors.invoiceType && <small role="alert">{errors.invoiceType}</small>}</label>
       <label className="invoice-field"><span>Document logo *</span><select name="logoKey" value={form.logoKey} onChange={change} aria-invalid={!!errors.logoKey}>{invoiceLogoOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>{errors.logoKey && <small role="alert">{errors.logoKey}</small>}</label>
       {field("clientName", "Client name *", { required: true, maxLength: 160, autoComplete: "name", placeholder: "Full client name" })}
       {field("agentName", "Agent name", { maxLength: 160, placeholder: "Travel agent name" })}
       {field("totalPerson", "Total person *", { type: "number", required: true, min: 1, max: 999999, step: 1, inputMode: "numeric", placeholder: "4" })}
-      {field("totalAmount", "Total amount (INR) *", { type: "number", required: true, min: .01, max: 9999999999.99, step: .01, inputMode: "decimal", placeholder: "60000.00" })}
+      {field("baseAmount", "Base amount (INR) *", { type: "number", required: true, min: .01, max: 9999999999.99, step: .01, inputMode: "decimal", placeholder: "60000.00" })}
+      <label className="invoice-gst-toggle invoice-field-wide"><input type="checkbox" checked={form.addGst} onChange={(event) => setForm((current) => ({ ...current, addGst: event.target.checked, gstPercent: event.target.checked ? current.gstPercent : "" }))} /><span>Add GST percentage</span></label>
+      {form.addGst && field("gstPercent", "GST percentage (%) *", { type: "number", required: true, min: 0, max: 100, step: .01, inputMode: "decimal", placeholder: "18.00" })}
       <label className="invoice-field invoice-field-wide"><span>Printout top address *</span><select name="headerAddressId" required={!(invoice && !invoice.headerAddressId)} value={form.headerAddressId} onChange={change} aria-invalid={!!errors.headerAddressId}><option value="">Select address for the top of printout</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{invoice?.headerAddressId && !officeAddresses.some((item) => item._id === invoice.headerAddressId) && <option value={invoice.headerAddressId}>{invoice.companyAddress} (saved snapshot)</option>}</select>{errors.headerAddressId && <small role="alert">{errors.headerAddressId}</small>}{selectedHeaderAddress && <p className="invoice-info"><b>Top address live preview:</b> {selectedHeaderAddress.address}</p>}</label>
       <label className="invoice-field"><span>Branch address *</span><select name="branchAddressId" required={isJoyVacation || !legacyBankSnapshot} value={form.branchAddressId} onChange={change} aria-invalid={!!errors.branchAddressId}><option value="">Select saved office address</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{invoice?.branchAddressId && !officeAddresses.some((item) => item._id === invoice.branchAddressId) && <option value={invoice.branchAddressId}>{invoice.companyBankDetails.branch} (saved snapshot)</option>}</select>{errors.branchAddressId && <small role="alert">{errors.branchAddressId}</small>}</label>
       <label className="invoice-field"><span>GST number {isJoyVacation ? "(optional)" : "*"}</span><select name="gstId" required={!isJoyVacation && !legacyBankSnapshot} value={form.gstId} onChange={change} aria-invalid={!!errors.gstId}><option value="">Select company GST number</option>{gstRates.map((item) => <option key={item._id} value={item._id} disabled={!item.gstNumber}>{item.gstNumber || "GST number not configured"}</option>)}{invoice?.gstId && !gstRates.some((item) => item._id === invoice.gstId) && <option value={invoice.gstId}>{invoice.companyBankDetails.gstin} (saved snapshot)</option>}</select>{errors.gstId && <small role="alert">{errors.gstId}</small>}</label>
@@ -116,8 +121,13 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     {loadingOptions && <p className="invoice-info" role="status">Loading office addresses and GST numbers…</p>}
     {optionsError && <p className="invoice-error" role="alert">{optionsError} <button type="button" onClick={() => window.dispatchEvent(new window.Event("journey-voucher-options-changed"))}>Retry loading selections</button></p>}
     {options && (!officeAddresses.length || !isJoyVacation && !gstRates.some((item) => item.gstNumber)) && <p className="invoice-info">{!officeAddresses.length ? "Add an office address in Address Add. " : ""}{!isJoyVacation && !gstRates.some((item) => item.gstNumber) ? "Add a valid GST number in Add GST." : ""}</p>}
-    <div className="invoice-calculation"><span>Total amount <small>Manually entered; person count is independent.</small></span><output aria-live="polite" aria-label="Total amount">{invoiceMoney(price?.totalAmount)}</output></div>
-    {attempted && !price && <p className="invoice-error" role="alert">Enter a positive whole number of persons and a total amount from INR 0.01 to INR 9,999,999,999.99 with up to two decimal places.</p>}
+    <div className="invoice-calculation">
+      <div className="invoice-calculation-row"><span>Base amount</span><strong>{invoiceMoney(price?.baseAmount ?? price?.totalAmount ?? form.baseAmount)}</strong></div>
+      {form.addGst && <div className="invoice-calculation-row"><span>GST {form.gstPercent ? `@ ${form.gstPercent}%` : ""}</span><strong>{price ? invoiceMoney(price.gstPaise / 100) : "—"}</strong></div>}
+      <div className="invoice-calculation-total"><span>Final invoice amount</span><output aria-live="polite" aria-label="Final invoice amount">{invoiceMoney(price?.totalAmount)}</output></div>
+    </div>
+    {attempted && !basePrice && <p className="invoice-error" role="alert">Enter a positive whole number of persons and a base amount from INR 0.01 to INR 9,999,999,999.99 with up to two decimal places.</p>}
+    {attempted && form.addGst && basePrice && !price && <p className="invoice-error" role="alert">Enter a GST percentage from 0 to 100 with up to two decimal places.</p>}
     {attempted && !form.headerAddressId && !(invoice && !invoice.headerAddressId) && <p className="invoice-error" role="alert">Select an invoice address to show at the top of the printout.</p>}
     {attempted && !form.branchAddressId && (isJoyVacation || !legacyBankSnapshot) && <p className="invoice-error" role="alert">Select a saved office address for the Branch details.</p>}
     {attempted && !isJoyVacation && !form.gstId && !legacyBankSnapshot && <p className="invoice-error" role="alert">Select a saved GST number.</p>}
