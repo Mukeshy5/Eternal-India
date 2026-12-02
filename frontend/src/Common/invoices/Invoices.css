@@ -83,8 +83,8 @@
 .invoice-recipient p { white-space: pre-wrap; margin-top: 7px; }
 .invoice-recipient .invoice-agent-name { color: #728097; font-size: 9px; margin-top: 4px; }
 .invoice-document-table { overflow-x: auto; }
-.invoice-document table { border-collapse: collapse; width: 100%; min-width: 340px; font-size: 11px; }
-.invoice-document :is(th,td) { padding: 12px 8px; text-align: right; vertical-align: top; }
+.invoice-document table { border: 1px solid #cbd3df; border-collapse: collapse; width: 100%; min-width: 340px; font-size: 11px; }
+.invoice-document :is(th,td) { border: 1px solid #cbd3df; padding: 12px 8px; text-align: right; vertical-align: top; }
 .invoice-document th { background: #f3f5f9; color: #6c7a90; font-weight: 500; }
 .invoice-document :is(th,td):first-child { text-align: left; width: 43%; }
 .invoice-document .invoice-gst-row { color: #68758a; font-size: 10px; }
