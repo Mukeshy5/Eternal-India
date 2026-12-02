@@ -22,6 +22,7 @@ export async function verifyVoucher(server) {
   let holdOptions = false;
   const heldOptions = [];
   testWindow.confirm = () => true;
+  testWindow.print = () => { prints++; };
   testWindow.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
   globalThis.fetch = async (url, options = {}) => {
     calls.push({ url, options });
@@ -146,13 +147,12 @@ export async function verifyVoucher(server) {
     await waitFor(() => container.querySelector(".billing-document")?.textContent.includes("Edited Guest"));
     assert.equal(updates, 1); assert.equal(creates, 1); assert.equal(vouchers[0].invoiceNumber, "10001");
     await act(async () => button("Download PDF").click()); assert.ok(downloads.includes("journey-voucher-10001.pdf"));
+    const downloadsBeforePrint = downloads.length;
     await act(async () => button("Print").click());
-    const dialog = testWindow.document.querySelector('[role="dialog"]'); assert.ok(dialog); const frame = dialog.querySelector("iframe");
-    Object.defineProperty(frame, "contentWindow", { configurable: true, value: { focus() {}, print() { prints++; } } }); // happy-dom has no blob PDF frame window.
-    await act(async () => frame.dispatchEvent(new testWindow.Event("load")));
-    assert.equal(prints, 1, "Print opens the native print dialog without downloading");
-    await act(async () => button("Print voucher", dialog).click()); assert.equal(prints, 2, "preview can still print manually");
-    await act(async () => button("Close preview", dialog).click()); assert.equal(testWindow.document.querySelector('[role="dialog"]'), null);
+    await waitFor(() => prints === 1);
+    assert.equal(prints, 1, "Print opens the native print dialog without downloading the PDF");
+    assert.equal(calls.filter(({ url }) => url.endsWith("/pdf")).length, 1, "Print does not request or download a PDF");
+    assert.equal(downloads.length, downloadsBeforePrint, "Print does not trigger another file download");
     for (const label of ["Export Excel", "Export PDF"]) await act(async () => button(label).click());
     assert.ok(downloads.includes("journey-voucher-history.xlsx")); assert.ok(downloads.includes("journey-voucher-history.pdf"));
     await act(async () => input("search", "No match", container.querySelector(".billing-filters")));

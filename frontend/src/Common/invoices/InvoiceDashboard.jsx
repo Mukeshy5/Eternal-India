@@ -36,6 +36,7 @@ export default function InvoiceDashboard({
     [editor, setEditor] = useState(null),
     [selected, setSelected] = useState(null),
     [preview, setPreview] = useState(null);
+  const printRequested = useRef(false);
   const active = useRef(true),
     lock = useRef(false),
     controller = useRef(null),
@@ -53,6 +54,13 @@ export default function InvoiceDashboard({
     setErrors(failure.errors || {});
     if (failure.status === 401) onAuth.current?.(failure.message);
   }, []);
+  function printDocument() {
+    if (typeof window.print !== "function") {
+      setError("Printing is not supported in this browser.");
+      return;
+    }
+    window.print();
+  }
   useEffect(() => {
     active.current = true;
     return () => {
@@ -131,6 +139,12 @@ export default function InvoiceDashboard({
       });
     return () => abort.abort();
   }, [path, selectedId, editor, refresh, fail]);
+  useEffect(() => {
+      if (printRequested.current && selected) {
+        printRequested.current = false;
+        printDocument();
+      }
+  }, [selected]);
   async function perform(work, deleting = null) {
     if (lock.current) return;
     lock.current = true;
@@ -214,7 +228,15 @@ export default function InvoiceDashboard({
       if (!active.current) return;
       if (action === "download")
         downloadVoucherFile(blob, invoicePdfFilename(invoice.invoiceNumber));
-      else setPreview({ key: crypto.randomUUID(), blob, invoiceNumber: invoice.invoiceNumber, autoPrint: action === "print" });
+      else setPreview({ key: crypto.randomUUID(), blob, invoiceNumber: invoice.invoiceNumber });
+    });
+  }
+  function printInvoice(invoice) {
+    void perform(async (signal) => {
+      const result = await api(`${path}/${invoice._id}`, { signal });
+      if (!active.current || signal.aborted) return;
+      printRequested.current = true;
+      setSelected(result.invoice);
     });
   }
   const closePreview = useCallback(() => setPreview(null), []);
@@ -252,7 +274,7 @@ export default function InvoiceDashboard({
         <button
           type="button"
           disabled={busy}
-          onClick={() => pdf(invoice, "print")}
+          onClick={() => printInvoice(invoice)}
         >
           Print
         </button>
@@ -549,7 +571,6 @@ export default function InvoiceDashboard({
           key={preview.key}
           blob={preview.blob}
           invoiceNumber={preview.invoiceNumber}
-          autoPrint={preview.autoPrint}
           onClose={closePreview}
           printLabel="Print invoice"
           filename={invoicePdfFilename(preview.invoiceNumber)}

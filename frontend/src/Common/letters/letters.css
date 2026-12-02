@@ -128,11 +128,17 @@
 @media (max-width: 700px) { .letter-workspace { padding: 16px; } .letter-hero { flex-direction: column; padding: 22px; gap: 20px; } .letter-hero-actions { width: 100%; justify-content: start; } .letter-filters { grid-template-columns: 1fr 1fr; padding: 18px; gap: 12px; } .letter-filters > label:first-child { grid-column: 1 / -1; } .letter-card-heading, .letter-history-heading { padding: 18px; } .letter-editor fieldset { padding: 0 18px 18px; } .letter-pdf-overlay { padding: 8px; } .letter-pdf-dialog { height: 96dvh; } .letter-pdf-dialog > header { padding: 16px; } .letter-pdf-dialog .letter-actions { gap: 6px; } .letter-pdf-dialog button, .letter-pdf-dialog a { font-size: 11px; min-height: 38px; padding: 8px 10px; } }
 @media (max-width: 420px) { .letter-form-grid { grid-template-columns: minmax(0, 1fr); } .letter-selected-employee { flex-wrap: wrap; } .letter-paper { padding: 20px; font-size: 11px; } .letter-paper h2 { font-size: 16px; } .letter-editor-actions > button { width: 100%; } .letter-detail-toolbar .letter-actions { width: 100%; } .letter-history-badge { display: none; } }
 
-@page { size: A4 portrait; margin: 0; }
+@page letterDocument { size: A4 portrait; margin: 0; }
+.letter-paper { page: letterDocument; }
 @media print {
+  body:has(.letter-workspace) { margin: 0 !important; }
+  body:has(.letter-workspace) * { visibility: hidden !important; }
+  body:has(.letter-workspace) .letter-detail,
+  body:has(.letter-workspace) .letter-paper,
+  body:has(.letter-workspace) .letter-paper * { visibility: visible !important; }
   .letter-workspace { width: 210mm; margin: 0 !important; padding: 0 !important; }
   .letter-workspace > :not(.letter-detail), .letter-detail-toolbar, .letter-pdf-overlay, .letter-footnote { display: none !important; }
-  .letter-detail { display: block !important; width: 210mm; margin: 0; padding: 0; }
+  .letter-detail { display: block !important; position: absolute; top: 0; left: 0; width: 210mm; margin: 0; padding: 0; }
   .letter-detail > .letter-paper {
     display: flex !important;
     width: 210mm;

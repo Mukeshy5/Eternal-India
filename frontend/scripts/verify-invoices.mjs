@@ -78,11 +78,10 @@ try {
   let saved = await db.collection("billing_invoices").findOne(); assert.equal(saved.totalAmount, 17700); assert.equal(saved.baseAmount, 15000); assert.equal(saved.gstPercent, 18); assert.equal(saved.gstPaise, 270000); assert.equal(saved.totalPerson, 4); assert.equal(saved.companyAddress, "Invoice UI Office, New Delhi"); assert.equal(saved.companyBankDetails.accountName, "JOY VACATION PRIVATE LIMITED"); assert.equal(saved.companyBankDetails.bankName, "HDFC"); assert.equal(saved.companyBankDetails.branch, "Invoice Bank Branch, Dwarka"); assert.equal(saved.companyBankDetails.accountNumber, "50200070451334"); assert.equal(saved.companyBankDetails.ifsc, "HDFC0003756"); assert.equal(saved.companyBankDetails.gstin, "07ABCDE1234F1Z5"); assert.equal(saved.paymentQrAsset, "Joyvacation QR"); assert.equal(saved.gstId, gst._id); assert.equal(saved.agentName, "Invoice UI Agent"); assert.equal(saved.recipientDetails, "Accounts\nNew Delhi"); assert.equal(saved.logoKey, "joy_vacation");
   assert.equal(saved.invoiceNumber, "EI/UI/015");
   await click("Download PDF", container.querySelector(".invoice-detail")); await waitFor(() => downloads.length === 1 && !container.querySelector(".invoice-detail button").disabled, "PDF download"); assert.equal(downloads[0], "Invoice-EI-UI-015.pdf");
-  let printCalls = 0;
-  await click("Print", container.querySelector(".invoice-detail")); await waitFor(() => win.document.querySelector('[role="dialog"] iframe'), "direct print PDF");
-  const printFrame = win.document.querySelector('[role="dialog"] iframe'); Object.defineProperty(printFrame, "contentWindow", { configurable: true, value: { focus() {}, print() { printCalls++; } } });
-  await act(async () => printFrame.dispatchEvent(new win.Event("load"))); assert.equal(printCalls, 1, "Print opens the browser print dialog without downloading the PDF");
-  await click("Close preview", win.document);
+  let printCalls = 0; win.print = () => { printCalls++; };
+  await click("Print", container.querySelector(".invoice-detail")); await waitFor(() => printCalls === 1, "direct HTML print");
+  assert.equal(printCalls, 1, "Print opens the browser print dialog without downloading the PDF");
+  assert.equal(downloads.length, 1, "Print does not trigger a PDF download");
   await click("PDF preview"); await waitFor(() => win.document.querySelector('[role="dialog"] iframe'), "shared PDF print preview");
   await act(async () => win.document.querySelector('[role="dialog"] iframe').dispatchEvent(new win.Event("load")));
   assert.ok([...win.document.querySelectorAll('[role="dialog"] button')].some((button) => button.textContent === "Print invoice" && !button.disabled)); await click("Close preview", win.document);

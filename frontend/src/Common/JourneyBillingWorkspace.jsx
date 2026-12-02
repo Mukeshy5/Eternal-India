@@ -3,7 +3,6 @@ import { api } from "./api";
 import { usePanelNavigationGuard } from "./panel/PanelNavigationContext";
 import VoucherEditor from "./VoucherEditor";
 import BillingDocument from "./BillingDocument";
-import VoucherPdfPreview from "./VoucherPdfPreview";
 import { date, money, voucherFile, downloadVoucherFile, vouchersChanged } from "./voucherClient";
 import "./JourneyBilling.css";
 import { mealPlans, mealPlanLabel, voucherOffice } from "../../../shared/voucherBilling.js";
@@ -12,11 +11,19 @@ const emptyFilters = { search: "", invoiceNumber: "", guestName: "", hotelId: ""
 export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCreate = false, onUnauthorized }) {
   const [editor, setEditor] = useState(initialCreate ? { key: crypto.randomUUID(), voucher: null } : null), [selected, setSelected] = useState(null);
   const [filters, setFilters] = useState(emptyFilters), [query, setQuery] = useState(emptyFilters), [page, setPage] = useState(1), [pageSize, setPageSize] = useState(20), [data, setData] = useState(null), [options, setOptions] = useState(null);
-  const [error, setError] = useState(""), [notice, setNotice] = useState(""), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [refresh, setRefresh] = useState(0), [pdf, setPdf] = useState(null);
+  const [error, setError] = useState(""), [notice, setNotice] = useState(""), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [refresh, setRefresh] = useState(0);
   const lock = useRef(false), alive = useRef(true), operation = useRef(null), detail = useRef(null), editorTop = useRef(null);
-  usePanelNavigationGuard(false, busy || Boolean(pdf));
+  const printRequested = useRef(false);
+  usePanelNavigationGuard(false, busy);
   useEffect(() => { alive.current = true; return () => { alive.current = false; operation.current?.abort(); }; }, []);
   const fail = useCallback((failure) => { if (!alive.current || failure.name === "AbortError") return; setError(failure.message || "The request failed. Please retry."); if (failure.status === 401) onUnauthorized?.(); }, [onUnauthorized]);
+  function printDocument() {
+    if (typeof window.print !== "function") {
+      setError("Printing is not supported in this browser.");
+      return;
+    }
+    window.print();
+  }
   useEffect(() => {
     const controller = new AbortController(); let inFlight = false, pending = false;
     async function load() {
@@ -49,6 +56,12 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
     });
     return () => controller.abort();
   }, [apiBase, selectedId, data, fail]);
+  useEffect(() => {
+    if (printRequested.current && selected) {
+      printRequested.current = false;
+      printDocument();
+    }
+  }, [selected]);
   async function run(action) {
     if (lock.current) return; lock.current = true; setBusy(true); setError("");
     const controller = new AbortController(); operation.current = controller;
@@ -60,10 +73,10 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
     if (lock.current || !window.confirm(`Permanently delete invoice #${voucher.invoiceNumber} for ${voucher.guestName}? This removes the saved voucher and cannot be undone.`)) return;
     void run(async (signal) => { await api(`${apiBase}/vouchers/${voucher._id}?revision=${voucher.revision}`, { method: "DELETE", signal }); if (signal.aborted) return; setSelected((current) => current?._id === voucher._id ? null : current); setNotice(`Invoice #${voucher.invoiceNumber} deleted.`); vouchersChanged(); setRefresh((value) => value + 1); });
   }
-  function file(voucher, print = false) { return run(async (signal) => { const blob = await voucherFile(`${apiBase}/vouchers/${voucher._id}/pdf`, signal); if (signal.aborted) return; if (print) setPdf({ key: crypto.randomUUID(), blob, invoiceNumber: voucher.invoiceNumber, autoPrint: true }); else downloadVoucherFile(blob, `journey-voucher-${voucher.invoiceNumber}.pdf`); }); }
+  function file(voucher) { return run(async (signal) => { const blob = await voucherFile(`${apiBase}/vouchers/${voucher._id}/pdf`, signal); if (!signal.aborted) downloadVoucherFile(blob, `journey-voucher-${voucher.invoiceNumber}.pdf`); }); }
+  function printVoucher(voucher) { return run(async (signal) => { const { voucher: saved } = await api(`${apiBase}/vouchers/${voucher._id}`, { signal }); if (signal.aborted) return; printRequested.current = true; setSelected(saved); }); }
   function exportHistory(format) { return run(async (signal) => { const params = new URLSearchParams({ ...query, format }); const blob = await voucherFile(`${apiBase}/vouchers/export?${params}`, signal); if (!signal.aborted) downloadVoucherFile(blob, `journey-voucher-history.${format}`); }); }
-  const closePdf = useCallback(() => setPdf(null), []);
-  function actions(voucher) { return <div className="billing-row-actions"><button type="button" disabled={busy || Boolean(editor)} onClick={() => open(voucher)}>View</button>{voucher.canEdit !== false && <button type="button" disabled={busy || Boolean(editor)} onClick={() => open(voucher, true)}>Edit</button>}<button type="button" disabled={busy || Boolean(editor)} onClick={() => file(voucher, true)}>Print</button><button type="button" disabled={busy || Boolean(editor)} onClick={() => file(voucher)}>Download PDF</button>{voucher.canEdit !== false && <button type="button" className="billing-danger" disabled={busy || Boolean(editor)} onClick={() => remove(voucher)}>Delete</button>}</div>; }
+  function actions(voucher) { return <div className="billing-row-actions"><button type="button" disabled={busy || Boolean(editor)} onClick={() => open(voucher)}>View</button>{voucher.canEdit !== false && <button type="button" disabled={busy || Boolean(editor)} onClick={() => open(voucher, true)}>Edit</button>}<button type="button" disabled={busy || Boolean(editor)} onClick={() => printVoucher(voucher)}>Print</button><button type="button" disabled={busy || Boolean(editor)} onClick={() => file(voucher)}>Download PDF</button>{voucher.canEdit !== false && <button type="button" className="billing-danger" disabled={busy || Boolean(editor)} onClick={() => remove(voucher)}>Delete</button>}</div>; }
   const hotelChoices = [...new Map([...(options?.usedHotels || []), ...(options?.hotels || [])].map((item) => [item._id, item])).values()];
   const gstChoices = [...new Map([...(options?.usedGst || []), ...(options?.gstRates || []).filter((item) => item.gstNumber)].map((item) => [item._id, item])).values()];
   const officeChoices = [...new Map([...(options?.usedOffices || []), ...(options?.officeAddresses || [])].map((item) => [item._id, item])).values()];
@@ -72,7 +85,7 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
     {error && <div role="alert" className="billing-error">{error}<button type="button" disabled={busy || loading} onClick={() => { setError(""); setRefresh((value) => value + 1); }}>Retry</button></div>}{notice && <p role="status" className="billing-success">{notice}</p>}{busy && <p role="status" className="billing-info">Preparing your request…</p>}
     {editor && <div ref={editorTop}><VoucherEditor key={editor.key} apiBase={apiBase} voucher={editor.voucher} onUnauthorized={onUnauthorized} onCancel={() => setEditor(null)} onSaved={(voucher) => { setEditor(null); setSelected(voucher); setNotice(`Invoice #${voucher.invoiceNumber} ${editor.voucher ? "updated" : "created"} successfully.`); setRefresh((value) => value + 1); }} /></div>}
     {selected && <section ref={detail} className="billing-detail" aria-label="Saved voucher details"><header><div><span className="billing-eyebrow">SAVED VOUCHER</span><h2>Invoice #{selected.invoiceNumber}</h2></div><button type="button" disabled={busy} onClick={() => setSelected(null)}>Close details</button></header>{actions(selected)}<BillingDocument voucher={selected} /></section>}
-    <div className="billing-stats"><div><span>Total vouchers</span><strong>{data?.total ?? "—"}</strong><small>Matching current filters</small></div><div><span>Total billing amount</span><strong>{data ? money(data.totalBillingPaise) : "—"}</strong><small>Saved totals · all matching statuses</small></div><div><span>Document format</span><strong>A4 / INR</strong><small>Server generated print & PDF</small></div></div>
+    <div className="billing-stats"><div><span>Total vouchers</span><strong>{data?.total ?? "—"}</strong><small>Matching current filters</small></div><div><span>Total billing amount</span><strong>{data ? money(data.totalBillingPaise) : "—"}</strong><small>Saved totals · all matching statuses</small></div><div><span>Document format</span><strong>A4 / INR</strong><small>Browser print &amp; PDF download</small></div></div>
     <section className="billing-history"><header><div><span className="billing-eyebrow">VOUCHER REGISTER</span><h2>Saved journey vouchers</h2></div><div className="billing-actions"><button type="button" disabled={busy || loading || !data} onClick={() => exportHistory("xlsx")}>Export Excel</button><button type="button" disabled={busy || loading || !data} onClick={() => exportHistory("pdf")}>Export PDF</button></div></header>
       <form className="billing-filters" onSubmit={(event) => { event.preventDefault(); if (!event.currentTarget.reportValidity()) return; setQuery({ ...filters }); setPage(1); setError(""); }}>
         <label className="billing-field billing-search"><span>Search vouchers</span><input type="search" name="search" maxLength={160} placeholder="Search invoice number or guest name" value={filters.search} onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} /></label>
@@ -91,6 +104,5 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
       {loading && <p className="billing-empty" role="status">Loading voucher history…</p>}{!loading && !data?.total && <div className="billing-empty"><h3>No vouchers found</h3><p>Create your first voucher or change the filters.</p></div>}
       {data && <footer className="billing-pagination"><span>{data.total} saved vouchers · Page {data.page} of {data.pages}</span><div className="billing-actions"><label>Rows <select aria-label="Rows per page" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}><option value={10}>10</option><option value={20}>20</option><option value={50}>50</option></select></label><button type="button" disabled={busy || loading || data.page <= 1} onClick={() => setPage(data.page - 1)}>Previous</button><button type="button" disabled={busy || loading || data.page >= data.pages} onClick={() => setPage(data.page + 1)}>Next</button></div></footer>}
     </section>
-    {pdf && <VoucherPdfPreview key={pdf.key} blob={pdf.blob} invoiceNumber={pdf.invoiceNumber} autoPrint={pdf.autoPrint} onClose={closePdf} />}
   </div>;
 }
