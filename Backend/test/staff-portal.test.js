@@ -152,7 +152,7 @@ test("Staff Panel shares business records while protecting personal data and wri
       assert.equal((await json("/staff/vouchers/options", { auth: secondCookie })).usedHotels.length, 1);
     });
     await t.test("invoices are shared across panels and invoice alert subscriptions remain independent", async () => {
-      invoice = (await json("/technical/invoices", { method: "POST", body: { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Authorized Client", totalPerson: 2, totalAmount: "1500", ...invoiceOptions, recipientDetails: "Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" } })).invoice;
+      invoice = (await json("/technical/invoices", { method: "POST", body: { requestId: randomUUID(), invoiceNumber: "TECH-QA-001", invoiceDate: invoiceToday(), clientName: "Authorized Client", totalPerson: 2, totalAmount: "1500", ...invoiceOptions, recipientDetails: "Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" } })).invoice;
       assert.equal((await json(`/staff/invoices/${invoice._id}`, { auth: staffCookie })).invoice.canEdit, false);
       await json(`/technical/staff-accounts/${account._id}/invoices/${invoice._id}`, { method: "PATCH", body: { authorized: true } });
       assert.equal((await json("/staff/invoices", { auth: staffCookie })).total, 1); assert.equal((await json("/staff/invoices", { auth: secondCookie })).total, 1);

@@ -47,7 +47,7 @@ try {
   const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAUCAIAAAALACogAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAHUlEQVQokWO48+g1SYhhVMOj0VC6M5o0Xg/a/AAAqQdTblFbfKMAAAAASUVORK5CYII=", "base64"), now = new Date();
   const employee = { employeeId: "EI-AABBCCDDEEFF", name: "Staff UI Employee", email: "staff-ui-person@example.com", phone: "+919876543219", department: "Operations", designation: "Tour coordinator", status: "active", photo, photoMime: "image/png", version: 1, createdAt: now, updatedAt: now, deletedAt: null };
   await db.collection("staff").insertOne(employee);
-  const invoiceDraft = { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Staff UI Client", totalPerson: 2, totalAmount: "1500", headerAddressId: office._id, branchAddressId: office._id, gstId: gst._id, recipientDetails: "Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" };
+  const invoiceDraft = { requestId: randomUUID(), invoiceNumber: "STAFF-UI-001", invoiceDate: invoiceToday(), clientName: "Staff UI Client", totalPerson: 2, totalAmount: "1500", headerAddressId: office._id, branchAddressId: office._id, gstId: gst._id, recipientDetails: "Delhi", description: "Travel / Tour Services", notes: invoiceNotes, invoiceType: "invoice" };
   const invoice = (await call("/invoices", invoiceDraft)).invoice;
   let invoiceActivity;
   for (let attempt = 0; attempt < 30 && !invoiceActivity; attempt++) {
@@ -106,7 +106,7 @@ try {
   const accountNow = await db.collection("staff_accounts").findOne({ _id: saved._id });
   await call(`/technical/staff-accounts/${saved._id}`, { version: accountNow.version, canViewActivity: false }, "PATCH");
   assert.equal((await call("/staff/me", undefined, "GET")).staff.canViewActivity, false, "activity permission changes apply to the existing Staff session immediately");
-  const staffInvoiceDraft = { requestId: randomUUID(), invoiceDate: invoiceToday(), clientName: "Staff-created Client", totalPerson: 1, totalAmount: "1250", headerAddressId: office._id, branchAddressId: office._id, gstId: gst._id, recipientDetails: "Jaipur", description: "Staff-issued travel services", notes: invoiceNotes, invoiceType: "invoice" };
+  const staffInvoiceDraft = { requestId: randomUUID(), invoiceNumber: "STAFF-UI-002", invoiceDate: invoiceToday(), clientName: "Staff-created Client", totalPerson: 1, totalAmount: "1250", headerAddressId: office._id, branchAddressId: office._id, gstId: gst._id, recipientDetails: "Jaipur", description: "Staff-issued travel services", notes: invoiceNotes, invoiceType: "invoice" };
   const staffInvoice = (await call("/staff/invoices", staffInvoiceDraft)).invoice;
   assert.equal(staffInvoice.createdBy.role, "staff");
   const editedStaffInvoice = (await call(`/staff/invoices/${staffInvoice._id}`, { ...staffInvoiceDraft, version: staffInvoice.version, description: "Updated staff travel services" }, "PUT")).invoice;
@@ -143,7 +143,7 @@ try {
   await click("Download ID Card", navigation); await waitFor(() => container.querySelector(".staff-card-view img"), "ID card preview"); await click("Download printable PDF"); await waitFor(() => downloads.some((blob) => blob.type === "application/pdf"), "PDF download");
   await click("Billing / Invoice", navigation); await waitFor(() => container.textContent.includes(invoice.invoiceNumber), "authorized invoice"); await click("View"); await waitFor(() => container.querySelector(".invoice-document"), "invoice preview"); await click("Download PDF"); await waitFor(() => downloads.some((blob) => blob.type === "application/pdf"), "invoice PDF download");
   await click("Activity History", navigation); await waitFor(() => container.querySelector(".activity-history"), "shared activity history");
-  const sharedInvoice = (await call("/technical/invoices", { ...invoiceDraft, requestId: randomUUID(), clientName: "Live shared invoice" })).invoice;
+  const sharedInvoice = (await call("/technical/invoices", { ...invoiceDraft, requestId: randomUUID(), invoiceNumber: "STAFF-UI-003", clientName: "Live shared invoice" })).invoice;
   await system.drainActivity();
   await act(async () => source.emit("workspace:changed", { resource: "invoices" }));
   await waitFor(() => container.querySelector(".activity-history")?.textContent.includes("Live shared invoice"), "history updates from a Technical change while Staff is viewing it");

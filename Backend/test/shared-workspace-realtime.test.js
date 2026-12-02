@@ -98,7 +98,7 @@ test("enquiries, vouchers, invoices and history update live across Admin, Techni
     const voucherBody = { hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "CP", voucherDate: indiaDate(), requirement: "One room", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi", departureDate: "2026-12-03", departurePlace: "Delhi", basePrice: "1000", status: "confirmed" };
     for (const creator of panels.slice(0, 3)) {
       await t.test(`${creator.name} creates and corrects records visible live in all panels`, async () => {
-        const createdInvoice = (await json(creator, "invoices", "POST", { ...invoiceBody, clientName: `${creator.name} client`, requestId: randomUUID() })).invoice;
+        const createdInvoice = (await json(creator, "invoices", "POST", { ...invoiceBody, invoiceNumber: `Shared-${creator.name}`, clientName: `${creator.name} client`, requestId: randomUUID() })).invoice;
         const reservation = (await json(creator, "vouchers/invoice", "POST", { requestId: randomUUID() })).invoice;
         const createdVoucher = (await json(creator, "vouchers", "POST", { ...voucherBody, guestName: `${creator.name} guest`, reservationId: reservation.reservationId })).voucher;
         await expectChange("invoices", "created", createdInvoice._id); await expectChange("journeys", "created", createdVoucher._id);

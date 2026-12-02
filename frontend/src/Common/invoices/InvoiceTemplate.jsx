@@ -6,7 +6,7 @@ import eternalIndiaStamp from "../../assets/Stamp and Signature/Eternal India St
 import joyVacationStamp from "../../assets/Stamp and Signature/Joy Vacation Stamp.png";
 import { invoiceBank, joyVacationBank, invoiceBankLabelsForBrand, invoiceBrandName, invoiceMoney, invoiceDateLabel, invoiceNotesForBrand, invoiceWebsite } from "../../../../shared/invoices.js";
 
-export default function InvoiceTemplate({ invoice }) {
+export default function InvoiceTemplate({ invoice, draft = false }) {
   const isJoyVacation = invoice.logoKey === "joy_vacation";
   const bank = isJoyVacation
     ? {
@@ -19,10 +19,19 @@ export default function InvoiceTemplate({ invoice }) {
   const logoAsset = invoice.logoKey === "joy_vacation" ? joyVacationLogo : logo;
   const logoLabel = invoiceBrandName(invoice.logoKey), stamp = invoice.logoKey === "joy_vacation" ? joyVacationStamp : eternalIndiaStamp;
   const website = invoiceWebsite(invoice.logoKey);
+  const headerAddress = invoice.companyAddress || (draft ? "Printout top address *" : "");
   return <article className="invoice-document" aria-label="Invoice document">
     <img className="invoice-document-watermark" src={logoAsset} alt="" aria-hidden="true" />
-    <header className="invoice-letterhead"><img src={logoAsset} alt={`${logoLabel} logo`} /><div><h2>{invoice.invoiceType === "tax_invoice" ? "TAX INVOICE" : "INVOICE"}</h2><strong>{invoice.invoiceNumber || "Assigned on save"}</strong><span>{invoiceDateLabel(invoice.invoiceDate)}</span></div></header>
-    <p className="invoice-company">{invoice.companyAddress && <span className="invoice-company-address">{invoice.companyAddress}</span>}<span className="invoice-company-website">{website}</span></p>
+    <header className="invoice-letterhead">
+      <img src={logoAsset} alt={`${logoLabel} logo`} />
+      <div>
+        <h2>{invoice.invoiceType === "tax_invoice" ? "TAX INVOICE" : "INVOICE"}</h2>
+        {headerAddress && <span className="invoice-company-address">{headerAddress}</span>}
+        {invoice.invoiceNumber && <strong>{invoice.invoiceNumber}</strong>}
+        <span>{invoiceDateLabel(invoice.invoiceDate)}</span>
+      </div>
+    </header>
+    <p className="invoice-company"><span className="invoice-company-website">{website}</span></p>
     <section className="invoice-recipient"><h3>To:</h3><strong>{invoice.clientName || "Client name"}</strong>{invoice.agentName && <p className="invoice-agent-name"><b>Agent Name:</b> {invoice.agentName}</p>}{invoice.recipientDetails && <p>{invoice.recipientDetails}</p>}</section>
     <div className="invoice-document-table"><table><thead><tr><th>Description</th><th>Persons</th><th>Amount</th></tr></thead><tbody><tr><td>{invoice.description || "Travel / Tour Services"}</td><td>{invoice.totalPerson || "—"}</td><td>{invoiceMoney(invoice.totalAmount)}</td></tr></tbody></table></div>
     <div className="invoice-total"><span>Total amount</span><strong>{invoiceMoney(invoice.totalAmount)}</strong></div>

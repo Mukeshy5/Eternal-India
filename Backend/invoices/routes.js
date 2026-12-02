@@ -1,13 +1,17 @@
 import { ObjectId } from "mongodb";
 import { createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
-import { invoiceBank, invoiceBankForBrand, invoicePaymentQrAsset, invoiceToday } from "../../shared/invoices.js";
+import { invoiceBank, invoiceBankForBrand, invoicePaymentQrAsset, invoicePdfFilename, invoiceToday } from "../../shared/invoices.js";
 import { companyGstNumber } from "../../shared/gst.js";
 import { billingError, validObjectId } from "../vouchers/validation.js";
 import { officeCollection } from "../offices/models.js";
 import { ensureInvoiceModels, invoiceCollection } from "./model.js";
 import { invoiceQuery, validateInvoice } from "./validation.js";
 import { invoicePdf } from "./documents.js";
+
+function duplicateInvoiceNumber() {
+  return billingError("This invoice number has already been used.", 409, { invoiceNumber: "Enter a different invoice number." });
+}
 
 export function registerInvoiceRoutes({ router, db, requireAccount, realtime, staffMode = false }) {
   const guard = [requireAccount, async (_req, _res, next) => {
@@ -121,24 +125,28 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
   });
   router.get("/invoices/:id/pdf", ...guard, rateLimit({ windowMs: 60000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }), async (req, res) => {
     const invoice = await get(req.params.id, req), bytes = await invoicePdf(invoice);
-    res.set({ "Content-Type": "application/pdf", "Content-Disposition": `${req.query.inline === "1" ? "inline" : "attachment"}; filename="Invoice-${invoice.invoiceNumber}.pdf"` }).send(bytes);
+    res.set({ "Content-Type": "application/pdf", "Content-Disposition": `${req.query.inline === "1" ? "inline" : "attachment"}; filename="${invoicePdfFilename(invoice.invoiceNumber)}"` }).send(bytes);
   });
   router.get("/invoices/:id", ...guard, async (req, res) => res.json({ invoice: publicInvoice(await get(req.params.id, req), req) }));
   router.post("/invoices", ...guard, async (req, res) => {
-    const fields = { ...validateInvoice(req.body), ...await selectedInvoiceAddress(req.body), ...await selectedBankDetails(req.body) };
+    const fields = { ...validateInvoice(req.body, { requireInvoiceNumber: true }), ...await selectedInvoiceAddress(req.body), ...await selectedBankDetails(req.body) };
     if (typeof req.body.requestId !== "string" || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(req.body.requestId)) throw billingError("Supply a valid invoice request ID.");
     const createdBy = actor(req), requestKey = `${createdBy.id}:${req.body.requestId}`, hash = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
     let reservation = await requests.findOne({ requestKey });
     if (!reservation) {
-      const counter = await db.collection("billing_counters").findOneAndUpdate({ _id: "billing_invoice", sequence: { $lt: Number.MAX_SAFE_INTEGER } }, { $inc: { sequence: 1 } }, { returnDocument: "after" });
-      if (!counter) throw billingError("Invoice numbering is unavailable.", 409);
-      reservation = { _id: new ObjectId(), requestKey, hash, invoiceNumber: `EI-INV-${String(counter.sequence).padStart(6, "0")}`, createdAt: new Date() };
+      const existing = await records.findOne({ invoiceNumber: fields.invoiceNumber }, { projection: { requestKey: 1 } });
+      if (existing && existing.requestKey !== requestKey) throw duplicateInvoiceNumber();
+      reservation = { _id: new ObjectId(), requestKey, hash, invoiceNumber: fields.invoiceNumber, createdAt: new Date() };
       try { await requests.insertOne(reservation); }
-      catch (error) { if (error.code !== 11000) throw error; reservation = await requests.findOne({ requestKey }); if (!reservation) throw billingError("Invoice allocation conflicted. Retry the request.", 409); }
+      catch (error) {
+        if (error.code !== 11000) throw error;
+        reservation = await requests.findOne({ requestKey });
+        if (!reservation) throw duplicateInvoiceNumber();
+      }
     }
     if (reservation.hash !== hash) throw billingError("This save request already belongs to different invoice details. Reopen the form to create another invoice.", 409);
     if (reservation.deletedAt) throw billingError("This invoice was deleted. Start a new invoice to issue another number.", 410);
-    const now = new Date(), invoice = { _id: reservation._id, ...fields, invoiceNumber: reservation.invoiceNumber, paymentQrAsset: invoicePaymentQrAsset(fields.logoKey), createdBy, updatedBy: createdBy, ...(staffMode ? { authorizedStaffIds: [req.employee._id.toString()] } : {}), createdAt: reservation.createdAt, updatedAt: now, version: 1, requestKey };
+    const now = new Date(), invoice = { _id: reservation._id, ...fields, paymentQrAsset: invoicePaymentQrAsset(fields.logoKey), createdBy, updatedBy: createdBy, ...(staffMode ? { authorizedStaffIds: [req.employee._id.toString()] } : {}), createdAt: reservation.createdAt, updatedAt: now, version: 1, requestKey };
     let created = true;
     try { await records.insertOne(invoice); }
     catch (error) { if (error.code !== 11000) throw error; created = false; }

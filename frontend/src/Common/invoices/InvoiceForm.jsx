@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { calculateInvoice, invoiceBank, joyVacationBank, invoiceLogoOptions, invoiceNotes, invoiceToday, invoiceMoney } from "../../../../shared/invoices.js";
+import { calculateInvoice, invoiceBank, joyVacationBank, invoiceLogoOptions, invoiceNotes, invoiceNumberMaxLength, invoiceToday, invoiceMoney } from "../../../../shared/invoices.js";
 import { usePanelNavigationGuard } from "../panel/PanelNavigationContext";
 import InvoiceTemplate from "./InvoiceTemplate";
 
 export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, apiBase = "/admin", onUnauthorized }) {
   const [initial] = useState(() => ({
+    invoiceNumber: invoice?.invoiceNumber || "",
     invoiceType: invoice?.invoiceType || "invoice",
     invoiceDate: invoice?.invoiceDate || invoiceToday(),
     clientName: invoice?.clientName || "",
@@ -81,6 +82,7 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
   const field = (name, label, props = {}, multiline = false) => <label className={`invoice-field ${multiline ? "invoice-field-wide" : ""}`} key={name}><span>{label}</span>{multiline ? <textarea name={name} value={form[name]} onChange={change} rows={name === "notes" ? 7 : 3} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `invoice-error-${name}` : undefined} {...props} /> : <input name={name} value={form[name]} onChange={change} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `invoice-error-${name}` : undefined} {...props} />}{errors[name] && <small id={`invoice-error-${name}`} role="alert">{errors[name]}</small>}</label>;
   const officeAddresses = options?.officeAddresses || [], gstRates = options?.gstRates || [];
   const selectedHeaderAddress = officeAddresses.find((item) => item._id === form.headerAddressId);
+  const previewHeaderAddress = selectedHeaderAddress?.address || (form.headerAddressId === initial.headerAddressId ? invoice?.companyAddress : "");
   const selectedAddress = officeAddresses.find((item) => item._id === form.branchAddressId);
   const selectedGst = gstRates.find((item) => item._id === form.gstId);
   const isJoyVacation = form.logoKey === "joy_vacation";
@@ -95,9 +97,9 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
   };
   const legacyBankSnapshot = invoice && invoice.logoKey === "eternal_india" && form.logoKey === "eternal_india" && !invoice.branchAddressId && !invoice.gstId;
   return <div className="invoice-edit-layout"><form className="invoice-form invoice-card" onSubmit={submit}>
-    <header><div><span className="invoice-eyebrow">{invoice ? invoice.invoiceNumber : "NEW INVOICE"}</span><h2 ref={heading} tabIndex={-1}>{invoice ? "Edit invoice" : "Invoice details"}</h2><p>{invoice ? "The saved invoice number stays with this invoice." : "A unique invoice number is assigned when you save."}</p></div></header>
+    <header><div><span className="invoice-eyebrow">{invoice ? invoice.invoiceNumber : "NEW INVOICE"}</span><h2 ref={heading} tabIndex={-1}>{invoice ? "Edit invoice" : "Invoice details"}</h2></div></header>
     <fieldset disabled={busy}><div className="invoice-form-grid">
-      <label className="invoice-field"><span>Invoice number</span><input value={invoice?.invoiceNumber || "Auto-generated on save"} readOnly /></label>
+      {field("invoiceNumber", invoice ? "Invoice number" : "Invoice number *", { required: !invoice, readOnly: !!invoice, maxLength: invoiceNumberMaxLength })}
       {field("invoiceDate", "Invoice date *", { type: "date", required: true, min: "1900-01-01", max: "2199-12-31" })}
       <label className="invoice-field"><span>Invoice type</span><select name="invoiceType" value={form.invoiceType} onChange={change}><option value="invoice">Invoice</option><option value="tax_invoice">Tax Invoice</option></select>{errors.invoiceType && <small role="alert">{errors.invoiceType}</small>}</label>
       <label className="invoice-field"><span>Document logo *</span><select name="logoKey" value={form.logoKey} onChange={change} aria-invalid={!!errors.logoKey}>{invoiceLogoOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>{errors.logoKey && <small role="alert">{errors.logoKey}</small>}</label>
@@ -121,5 +123,5 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     {attempted && !isJoyVacation && !form.gstId && !legacyBankSnapshot && <p className="invoice-error" role="alert">Select a saved GST number.</p>}
     {field("notes", "Invoice notes (one per line)", { maxLength: 6000 }, true)}
     <div className="invoice-actions"><button className="invoice-primary" type="submit" disabled={loadingOptions || !!optionsError}>{busy ? "Saving…" : invoice ? "Save invoice changes" : "Save invoice"}</button><button type="button" onClick={cancel}>Cancel</button></div></fieldset>
-  </form><aside className="invoice-draft"><div className="invoice-preview-caption"><strong>Live preview</strong><span>PDF and print use the saved invoice</span></div><InvoiceTemplate invoice={{ ...form, ...price, companyAddress: selectedHeaderAddress?.address || invoice?.companyAddress || "", companyBankDetails: previewBank, invoiceNumber: invoice?.invoiceNumber, totalAmount: price?.totalAmount || 0 }} /></aside></div>;
+  </form><aside className="invoice-draft"><div className="invoice-preview-caption"><strong>Live preview</strong><span>PDF and print use the saved invoice</span></div><InvoiceTemplate draft invoice={{ ...form, ...price, companyAddress: previewHeaderAddress, companyBankDetails: previewBank, invoiceNumber: form.invoiceNumber.trim(), totalAmount: price?.totalAmount || 0 }} /></aside></div>;
 }

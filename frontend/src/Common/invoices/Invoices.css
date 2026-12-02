@@ -64,9 +64,9 @@
 .invoice-document > :not(.invoice-document-watermark) { position: relative; z-index: 1; }
 .invoice-document .invoice-document-watermark { position: absolute; z-index: 0; top: 46%; left: 50%; width: 72%; max-width: 510px; height: auto; transform: translate(-50%,-50%) rotate(-18deg); opacity: .055; pointer-events: none; user-select: none; }
 .invoice-detail .invoice-document { margin: 24px auto 32px; }
-.invoice-letterhead { display: flex; justify-content: space-between; gap: 15px; align-items: center; }
+.invoice-letterhead { display: flex; justify-content: space-between; gap: 15px; align-items: flex-start; }
 .invoice-letterhead img { width: 155px; max-width: 40%; height: 55px; object-fit: contain; }
-.invoice-letterhead > div { display: flex; flex-direction: column; text-align: right; }
+.invoice-letterhead > div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; text-align: right; }
 .invoice-document h2 { color: #71314f; font-size: 25px; letter-spacing: 1px; }
 .invoice-document .invoice-company { color: #71314f; font-weight: bold; padding: 13px 0; border-bottom: 1px solid #b89358; margin-bottom: 22px; display: flex; flex-direction: column; gap: 3px; }
 .invoice-document .invoice-company-address { color: #728097; font-size: 10px; font-weight: 400; white-space: pre-wrap; }

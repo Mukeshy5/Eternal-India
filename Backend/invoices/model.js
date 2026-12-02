@@ -1,3 +1,5 @@
+import { invoiceNumberMaxLength, invoiceNumberPattern } from "../../shared/invoices.js";
+
 export const invoiceCollection = "billing_invoices";
 const readiness = new WeakMap();
 export function ensureInvoiceModels(db) {
@@ -16,7 +18,7 @@ async function initializeInvoiceModels(db) {
   const options = { validator: { $jsonSchema: {
     bsonType: "object", required: ["invoiceNumber", "invoiceDate", "clientName", "agentName", "totalPerson", "totalAmount", "totalPaise", "recipientDetails", "companyBankDetails", "paymentQrAsset", "notes", "createdBy", "updatedBy", "createdAt", "updatedAt", "version", "requestKey"],
     properties: {
-      invoiceNumber: { ...string, pattern: "^EI-INV-[0-9]{6,}$" }, invoiceDate: { ...string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+      invoiceNumber: { ...string, maxLength: invoiceNumberMaxLength, pattern: invoiceNumberPattern }, invoiceDate: { ...string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
       clientName: { ...string, minLength: 1, maxLength: 160 }, agentName: { ...string, maxLength: 160 }, totalPerson: { ...numeric, minimum: 1, maximum: 999999, multipleOf: 1 },
       perPersonAmount: { ...numeric, minimum: 0.01, maximum: 99999999.99 }, totalAmount: { ...numeric, minimum: 0.01, maximum: 9999999999.99 }, totalPaise: { ...numeric, minimum: 1, maximum: 999999999999, multipleOf: 1 },
       headerAddressId: { bsonType: "string", pattern: "^(|[a-fA-F0-9]{24})$" }, companyAddress: { ...string, maxLength: 600 },
@@ -36,7 +38,4 @@ async function initializeInvoiceModels(db) {
     db.collection("invoice_requests").createIndex({ requestKey: 1 }, { unique: true }),
     db.collection("invoice_requests").createIndex({ invoiceNumber: 1 }, { unique: true }),
   ]);
-  // This counter and the minimal request ledger never expire or reset on deletion.
-  try { await db.collection("billing_counters").updateOne({ _id: "billing_invoice" }, { $setOnInsert: { sequence: 0 } }, { upsert: true }); }
-  catch (error) { if (error.code !== 11000) throw error; }
 }

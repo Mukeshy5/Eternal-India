@@ -1,4 +1,7 @@
 export const invoiceCompany = "ETERNAL INDIA";
+export const invoiceNumberMaxLength = 64;
+export const invoiceNumberPattern = "^[^\\x00-\\x1F\\x7F]+$";
+export const invoicePdfFilename = (invoiceNumber) => `Invoice-${invoiceNumber.replace(/[^A-Za-z0-9 ._-]/g, "-")}.pdf`;
 export const invoiceLogoOptions = Object.freeze([
   { value: "eternal_india", label: "Eternal India" },
   { value: "joy_vacation", label: "Joy Vacation" },

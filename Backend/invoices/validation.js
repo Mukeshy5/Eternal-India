@@ -1,8 +1,18 @@
-import { calculateInvoice, invoiceNotes, validInvoiceLogoKey } from "../../shared/invoices.js";
+import { calculateInvoice, invoiceNotes, invoiceNumberMaxLength, invoiceNumberPattern, validInvoiceLogoKey } from "../../shared/invoices.js";
 import { billingError, validDate } from "../vouchers/validation.js";
 
-export function validateInvoice(body) {
+const invoiceNumberFormat = new RegExp(invoiceNumberPattern);
+
+export function validateInvoice(body, { requireInvoiceNumber = false } = {}) {
   const fields = {}, errors = {};
+  if (requireInvoiceNumber) {
+    const invoiceNumber = typeof body?.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
+    fields.invoiceNumber = invoiceNumber;
+    if (!invoiceNumber) errors.invoiceNumber = "Enter an invoice number.";
+    else if (invoiceNumber.length > invoiceNumberMaxLength || !invoiceNumberFormat.test(invoiceNumber)) {
+      errors.invoiceNumber = `Enter an invoice number on one line (up to ${invoiceNumberMaxLength} characters).`;
+    }
+  }
   for (const [key, limit, fallback] of [["clientName", 160, ""], ["agentName", 160, ""], ["recipientDetails", 4000, ""], ["description", 300, "Travel / Tour Services"], ["notes", 6000, invoiceNotes]]) {
     const value = body?.[key] ?? fallback;
     fields[key] = typeof value === "string" ? value.trim() : "";

@@ -11,6 +11,8 @@ const joyVacationLogoPath = fileURLToPath(new URL("../../frontend/src/assets/bil
 const eternalIndiaStampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Eternal India Stamp .png", import.meta.url));
 const joyVacationStampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Joy Vacation Stamp.png", import.meta.url));
 const assetCache = new Map();
+const invoicePdfCache = new Map();
+const maxCachedInvoicePdfs = 24, maxCachedInvoicePdfBytes = 16 * 1024 * 1024;
 async function invoiceAssets(logoKey) {
   if (!assetCache.has(logoKey)) {
     const selectedLogoPath = logoKey === "joy_vacation" ? joyVacationLogoPath : logoPath;
@@ -23,7 +25,7 @@ async function invoiceAssets(logoKey) {
 
 // All layout dimensions are in points. PDFKit flows long client details and notes
 // between the reserved, repeated letterhead and footer on subsequent A4 pages.
-export async function invoicePdf(invoice) {
+async function renderInvoicePdf(invoice) {
   const [logo, paymentQr, stamp] = await invoiceAssets(invoice.logoKey), website = invoiceWebsite(invoice.logoKey), brandName = invoiceBrandName(invoice.logoKey);
   const bank = invoice.logoKey === "joy_vacation"
     ? { ...invoiceBankForBrand(invoice.logoKey), branch: invoice.companyBankDetails?.branch || invoiceBankForBrand(invoice.logoKey).branch, gstin: invoice.companyBankDetails?.gstin || "" }
@@ -48,13 +50,21 @@ export async function invoicePdf(invoice) {
       doc.rect(left, 26, width, 3).fill(plum);
       doc.image(logo, left, 40, { fit: [145, 43] });
       text(invoice.invoiceType === "tax_invoice" ? "TAX INVOICE" : "INVOICE", right - 210, 40, 20, plum, { width: 210, align: "right" });
-      text(`${invoice.invoiceNumber}  |  ${invoiceDateLabel(invoice.invoiceDate)}`, right - 260, 89, 8.5, muted, { width: 260, align: "right" });
-      doc.font("Invoice").fontSize(7.5);
-      const addressWidth = width - 190;
-      const addressHeight = invoice.companyAddress ? doc.heightOfString(invoice.companyAddress, { width: addressWidth, lineGap: 1 }) : 0;
-      if (invoice.companyAddress) text(invoice.companyAddress, left, 102, 7.5, muted, { width: addressWidth, lineGap: 1 });
-      text(website, right - 180, 102, 7.5, muted, { width: 180, align: "right" });
-      const headerRuleY = Math.max(119, 102 + addressHeight + 6);
+      const detailsWidth = width - 170, detailsX = right - detailsWidth;
+      const details = { width: detailsWidth, align: "right" };
+      if (invoice.companyAddress) text(invoice.companyAddress, detailsX, 68, 7.5, muted, { ...details, lineGap: 1 });
+      const date = invoiceDateLabel(invoice.invoiceDate);
+      const identity = `${invoice.invoiceNumber}  |  ${date}`;
+      const identityY = Math.max(89, doc.y + 4);
+      doc.font("Invoice").fontSize(8.5);
+      if (doc.widthOfString(identity) <= detailsWidth) {
+        text(identity, detailsX, identityY, 8.5, muted, details);
+      } else {
+        text(invoice.invoiceNumber, detailsX, identityY, 8.5, muted, details);
+        text(date, detailsX, doc.y, 8.5, muted, details);
+      }
+      text(website, detailsX, doc.y + 2, 7.5, muted, details);
+      const headerRuleY = Math.max(119, doc.y + 6);
       rule(headerRuleY, left, right, gold);
       rule(787, left, right, gold);
       text(brandName.toUpperCase(), left, 796, 7.5, plum, { width: width - 60 });
@@ -120,4 +130,43 @@ export async function invoicePdf(invoice) {
       doc.end();
     } catch (error) { reject(error); doc.end(); }
   });
+}
+
+function trimInvoicePdfCache() {
+  let bytes = 0;
+  for (const value of invoicePdfCache.values()) if (Buffer.isBuffer(value)) bytes += value.length;
+  while (invoicePdfCache.size > maxCachedInvoicePdfs || bytes > maxCachedInvoicePdfBytes) {
+    const [key, value] = invoicePdfCache.entries().next().value;
+    invoicePdfCache.delete(key);
+    if (Buffer.isBuffer(value)) bytes -= value.length;
+  }
+}
+
+export async function invoicePdf(invoice) {
+  if (!invoice?._id || !Number.isInteger(invoice.version)) return renderInvoicePdf(invoice);
+  const key = `${invoice._id}:${invoice.version}:${invoice.updatedAt ?? ""}`;
+  const cached = invoicePdfCache.get(key);
+  if (cached) {
+    invoicePdfCache.delete(key);
+    invoicePdfCache.set(key, cached);
+    return cached;
+  }
+
+  const pending = renderInvoicePdf(invoice);
+  invoicePdfCache.set(key, pending);
+  trimInvoicePdfCache();
+  try {
+    const bytes = await pending;
+    if (invoicePdfCache.get(key) === pending) {
+      if (bytes.length > maxCachedInvoicePdfBytes) invoicePdfCache.delete(key);
+      else {
+        invoicePdfCache.set(key, bytes);
+        trimInvoicePdfCache();
+      }
+    }
+    return bytes;
+  } catch (error) {
+    if (invoicePdfCache.get(key) === pending) invoicePdfCache.delete(key);
+    throw error;
+  }
 }

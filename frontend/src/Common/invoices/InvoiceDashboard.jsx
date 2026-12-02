@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { voucherFile, downloadVoucherFile } from "../voucherClient";
 import VoucherPdfPreview from "../VoucherPdfPreview";
-import { invoiceMoney, invoiceDateLabel } from "../../../../shared/invoices.js";
+import { invoiceMoney, invoiceDateLabel, invoicePdfFilename } from "../../../../shared/invoices.js";
 import InvoiceForm from "./InvoiceForm";
 import InvoiceTemplate from "./InvoiceTemplate";
 import "../JourneyBilling.css";
@@ -213,7 +213,7 @@ export default function InvoiceDashboard({
       const blob = await voucherFile(`${path}/${invoice._id}/pdf`, signal);
       if (!active.current) return;
       if (action === "download")
-        downloadVoucherFile(blob, `Invoice-${invoice.invoiceNumber}.pdf`);
+        downloadVoucherFile(blob, invoicePdfFilename(invoice.invoiceNumber));
       else setPreview({ blob, invoiceNumber: invoice.invoiceNumber });
     });
   }
@@ -549,7 +549,7 @@ export default function InvoiceDashboard({
           {...preview}
           onClose={closePreview}
           printLabel="Print invoice"
-          filename={`Invoice-${preview.invoiceNumber}.pdf`}
+          filename={invoicePdfFilename(preview.invoiceNumber)}
         />
       )}
     </section>
