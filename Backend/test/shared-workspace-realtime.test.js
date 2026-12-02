@@ -51,7 +51,7 @@ test("enquiries, vouchers, invoices and history update live across Admin, Techni
   }
   async function expectChange(resource, action, id) {
     await waitFor(() => sockets.every(({ events }) => events.some((event) => event.resource === resource && event.action === action && event.resourceId === id))
-      && streams.every(({ events }) => events.some(({ event, data }) => event === "workspace:changed" && data.resource === resource && data.action === action && (data.resourceId === id || data.invoiceId === id))), `${resource} ${action} must reach every open panel`);
+      && streams.every(({ events }) => events.some(({ event, data }) => event === "workspace:changed" && data.resource === resource && data.action === action && (data.resourceId ?? data.invoiceId ?? "") === id)), `${resource} ${action} must reach every open panel`);
   }
   try {
     const now = new Date(), employees = [1, 2, 3].map((number) => ({ _id: new ObjectId(), employeeId: `EI-00000000000${number}`, name: `Shared staff ${number}`, email: `shared${number}@example.com`, phone: `+91987654321${number}`, department: "Operations", designation: "Travel coordinator", photo: Buffer.from("test-photo"), photoMime: "image/png", version: 1, status: "active", deletedAt: null, createdAt: now, updatedAt: now }));
@@ -131,11 +131,30 @@ test("enquiries, vouchers, invoices and history update live across Admin, Techni
       for (const panel of panels) {
         assert.equal((await request(panel, `invoices/${invoice._id}`)).status, 404);
         assert.equal((await request(panel, `vouchers/${voucher._id}`)).status, 404);
+        for (const id of [invoice._id, voucher._id]) {
+          const history = await json(panel, `activity?search=${id}`);
+          assert.deepEqual(history.activities, []);
+          assert.equal(history.total, 0, "deleted business records no longer count toward activity pagination");
+        }
       }
       const id = `remote:${randomUUID()}`;
       await db.collection("staff_notifications").insertOne({ _id: id, staffId: employees[0]._id, title: "Remote instance", message: "Recovered from durable storage", createdAt: new Date(), read: false });
       await waitFor(() => streams[0].events.some(({ event, data }) => event === "notification:event" && data.id === id), "cross-instance notification recovery");
       assert.equal(streams[1].events.some(({ data }) => data.id === id), false, "personal notification recovery remains scoped");
+    });
+    await t.test("single and filtered Activity History deletions refresh every open panel", async () => {
+      const [admin, , staff] = panels;
+      const account = await db.collection("staff_accounts").findOne({ username: "shared.1" });
+      const marker = `activity-delete-${randomUUID()}`;
+      const activity = { panel: "staff", actor: { type: "staff", id: account._id.toString() }, action: "updated", resource: "invoices", label: marker, createdAt: new Date() };
+      const { insertedIds } = await db.collection("panel_activity_history").insertMany([activity, { ...activity }]);
+      await json(admin, `activity/${insertedIds[0]}`, "DELETE");
+      await expectChange("activity", "deleted", "");
+      for (const panel of panels) assert.equal((await json(panel, `activity?search=${marker}`)).total, 1);
+      for (const { events } of [...sockets, ...streams]) events.length = 0;
+      assert.deepEqual(await json(staff, `activity?search=${marker}`, "DELETE"), { deletedCount: 1 });
+      await expectChange("activity", "deleted", "");
+      for (const panel of panels) assert.equal((await json(panel, `activity?search=${marker}`)).total, 0);
     });
   } finally {
     streams.forEach(({ controller }) => controller.abort()); await Promise.allSettled(streams.map(({ finished }) => finished));

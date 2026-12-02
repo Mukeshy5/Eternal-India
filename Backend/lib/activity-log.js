@@ -16,6 +16,7 @@ const recordPaths = [
   { resource: "office addresses", collection: "office_addresses", pattern: /^\/office-addresses(?:\/([a-f\d]{24}))?/i },
   { resource: "employment letters", collection: "employment_letters", pattern: /^\/letters(?:\/([a-f\d]{24}))?/i },
 ];
+const recordCollections = new Map(recordPaths.filter(({ collection }) => collection).map(({ resource, collection }) => [resource, collection]));
 
 const secretField = /password|secret|token|credential|session|cookie|salary|bank|accountnumber|ifsc|qr|hash|photo|image|file|binary|authorization|requestkey|originalpayload|submission|pendingevents/i;
 const isObjectId = (value) => value instanceof ObjectId;
@@ -31,6 +32,21 @@ function activityFilter({ filter = {}, search = "", resource = "" } = {}) {
     clauses.push({ $or: searchFields.map((key) => ({ [key]: { $regex: literal, $options: "i" } })) });
   }
   return clauses.length > 1 ? { $and: clauses } : clauses[0] || {};
+}
+
+function filterDeletedRecords(resource) {
+  const sources = resource ? [[resource, recordCollections.get(resource)]] : [...recordCollections];
+  const id = { $convert: { input: "$resourceId", to: "objectId", onError: null, onNull: null } };
+  return sources.filter(([, collection]) => collection).flatMap(([name, collection]) => [
+    { $set: { linkedRecordId: { $cond: [
+      { $and: [{ $eq: ["$resource", name] }, { $ne: [{ $ifNull: ["$path", ""] }, "/staff-attendance/bulk"] }] }, id, null,
+    ] } } },
+    { $lookup: {
+      from: collection, localField: "linkedRecordId", foreignField: "_id", as: "linkedRecord",
+      pipeline: [...(collection === "staff" ? [{ $match: { deletedAt: null } }] : []), { $project: { _id: 1 } }],
+    } },
+    { $match: { $or: [{ linkedRecordId: null }, { "linkedRecord.0": { $exists: true } }] } },
+  ]);
 }
 
 export function sanitizeActivityValue(value, depth = 0) {
@@ -73,7 +89,7 @@ function responseRecordId(value, depth = 0) {
   return "";
 }
 
-export function createActivityLog(db, { onRecorded } = {}) {
+export function createActivityLog(db, { onRecorded, onRemoved } = {}) {
   const collection = db.collection("panel_activity_history");
   const pendingWrites = new Set();
   let ready;
@@ -159,20 +175,32 @@ export function createActivityLog(db, { onRecorded } = {}) {
   async function list({ filter = {}, search = "", resource = "", page = 1, pageSize = 25 } = {}) {
     await initialize();
     const query = activityFilter({ filter, search, resource });
-    const [items, total] = await Promise.all([
-      collection.find(query, { projection: { path: 0 } }).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * pageSize).limit(pageSize).toArray(),
-      collection.countDocuments(query),
-    ]);
+    const order = { createdAt: -1, _id: -1 };
+    const { rows, count } = await collection.aggregate([
+      { $match: query },
+      { $project: { resource: 1, resourceId: 1, path: 1, createdAt: 1 } },
+      ...filterDeletedRecords(resource),
+      { $facet: {
+        rows: [{ $sort: order }, { $skip: (page - 1) * pageSize }, { $limit: pageSize }, { $project: { _id: 1 } }],
+        count: [{ $count: "total" }],
+      } },
+    ]).next();
+    const total = count[0]?.total ?? 0;
+    const items = rows.length ? await collection.find({ _id: { $in: rows.map(({ _id }) => _id) } }, { projection: { path: 0 } }).sort(order).toArray() : [];
     return { activities: items, total, page, pages: Math.max(1, Math.ceil(total / pageSize)) };
   }
   async function remove(id, { filter = {} } = {}) {
     await initialize();
     const scoped = activityFilter({ filter });
-    return collection.deleteOne(Object.keys(scoped).length ? { $and: [{ _id: id }, scoped] } : { _id: id });
+    const result = await collection.deleteOne(Object.keys(scoped).length ? { $and: [{ _id: id }, scoped] } : { _id: id });
+    if (result.deletedCount) await onRemoved?.();
+    return result;
   }
   async function removeMatching(options = {}) {
     await initialize();
-    return collection.deleteMany(activityFilter(options));
+    const result = await collection.deleteMany(activityFilter(options));
+    if (result.deletedCount) await onRemoved?.();
+    return result;
   }
   async function drain() {
     while (pendingWrites.size) await Promise.all([...pendingWrites]);

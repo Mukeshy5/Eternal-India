@@ -84,7 +84,7 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
   // Payment admin handlers use the same cookie/JWT authentication as the panel.
   registerPaymentRoutes({ app, db, config, requireAdmin, gateway: paymentGateway });
   const enquirySystem = createEnquirySystem({ db, config, gmailProviderFactory, storageControl: dataControl });
-  const activityLog = createActivityLog(db, { onRecorded: async (entry) => {
+  const activityLog = createActivityLog(db, { onRemoved: () => enquirySystem.realtime.workspaceChanged("activity", "deleted"), onRecorded: async (entry) => {
     await enquirySystem.realtime.workspaceChanged(entry.resource, entry.action, entry.resourceId);
     const updated = entry.updated || entry.previous || {};
     if (entry.resource === "invoices" && !["granted", "revoked"].includes(entry.action) && Array.isArray(updated.authorizedStaffIds)) {

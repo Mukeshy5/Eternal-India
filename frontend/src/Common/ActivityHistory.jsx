@@ -31,8 +31,7 @@ export default function ActivityHistory({ apiBase = "/admin", staff = null, onUn
     try {
       await api(`${apiBase}/activity/${encodeURIComponent(item._id)}`, { method: "DELETE" });
       setNotice("Activity record permanently deleted.");
-      if (page > 1 && data?.activities.length === 1) setPage((value) => Math.max(1, value - 1));
-      else reload();
+      reload();
     } catch (failure) { reportFailure(failure); }
     finally { setDeleting(false); }
   };
@@ -51,17 +50,29 @@ export default function ActivityHistory({ apiBase = "/admin", staff = null, onUn
     finally { setDeleting(false); }
   };
   useEffect(() => {
-    const update = () => reload(), visible = () => { if (!document.hidden) reload(); };
-    window.addEventListener("panel:data-changed", update);
+    const visible = () => { if (!document.hidden) reload(); };
+    window.addEventListener("panel:data-changed", reload);
     window.addEventListener("focus", visible);
-    return () => { window.removeEventListener("panel:data-changed", update); window.removeEventListener("focus", visible); };
+    window.addEventListener("online", visible);
+    document.addEventListener("visibilitychange", visible);
+    const timer = window.setInterval(visible, 15000);
+    return () => {
+      window.removeEventListener("panel:data-changed", reload);
+      window.removeEventListener("focus", visible);
+      window.removeEventListener("online", visible);
+      document.removeEventListener("visibilitychange", visible);
+      window.clearInterval(timer);
+    };
   }, [reload]);
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams({ search: query, resource, page: String(page) });
     setLoading(true);
-    api(`${apiBase}/activity?${params}`, { signal: controller.signal }).then((result) => {
-      if (!controller.signal.aborted) { setData(result); setError(""); }
+    api(`${apiBase}/activity?${params}`, { signal: controller.signal, cache: "no-store" }).then((result) => {
+      if (controller.signal.aborted) return;
+      const currentPage = Math.min(page, result.pages);
+      setData({ ...result, page: currentPage }); setError("");
+      if (currentPage !== page) setPage(currentPage);
     }).catch((failure) => {
       if (!controller.signal.aborted) { setError(failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
