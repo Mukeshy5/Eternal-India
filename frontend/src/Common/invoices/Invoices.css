@@ -67,6 +67,7 @@
 .invoice-preview-caption { display: flex; justify-content: space-between; gap: 10px; color: #7c8698; font-size: 11px; margin: 0 0 14px; }
 .invoice-detail > .invoice-row-actions,.invoice-detail-preview { margin: 20px 26px; }
 .invoice-document { position: relative; max-width: 795px; margin: auto; padding: 27px 30px; border: 1px solid #e1e5ed; border-top: 4px solid #71314f; background: white; color: #28384f; box-shadow: 0 4px 18px #25354b08; font: 11px/1.65 Arial,sans-serif; overflow-wrap: anywhere; }
+.invoice-document::before { content: ""; position: absolute; z-index: 2; inset: 8px; border: 1px solid #b89358; pointer-events: none; }
 .invoice-document > :not(.invoice-document-watermark) { position: relative; z-index: 1; }
 .invoice-document .invoice-document-watermark { position: absolute; z-index: 0; top: 46%; left: 50%; width: 72%; max-width: 510px; height: auto; transform: translate(-50%,-50%) rotate(-18deg); opacity: .055; pointer-events: none; user-select: none; }
 .invoice-detail .invoice-document { margin: 24px auto 32px; }
@@ -115,7 +116,8 @@
   body:has(.invoice-workspace) * { visibility: hidden !important; }
   body:has(.invoice-workspace) .invoice-document,
   body:has(.invoice-workspace) .invoice-document * { visibility: visible !important; }
-  body:has(.invoice-workspace) .invoice-document { position: absolute; top: 0; left: 0; width: 100%; max-width: none; margin: 0; padding: 0; border: 0; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body:has(.invoice-workspace) .invoice-document { position: absolute; top: 0; left: 0; width: 100%; max-width: none; margin: 0; padding: 8mm; border: 1.5mm solid #b89358; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body:has(.invoice-workspace) .invoice-document::before { inset: 2.5mm; border-width: .35mm; border-color: #71314f; }
   body:has(.invoice-workspace) .invoice-document .invoice-document-watermark { position: fixed; top: 50%; left: 50%; width: 140mm; max-width: none; opacity: .1; transform: translate(-50%,-50%) rotate(-18deg); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   body:has(.invoice-workspace) .invoice-detail { overflow: visible; }
   .invoice-payment { grid-template-columns: 31% 1fr; break-inside: avoid; }
