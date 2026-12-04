@@ -13,7 +13,7 @@ export async function verifyResponsive(vite) {
   const { default: FloatingContact } = await vite.ssrLoadModule("/src/Common/FloatingWhatsApp.jsx");
   const { default: Dashboard } = await vite.ssrLoadModule("/src/Common/AdminDashboard.jsx");
   const { default: Layout } = await vite.ssrLoadModule("/src/Common/panel/PanelLayout.jsx");
-  const cssFiles = ["index.css", "Comopents/Navbar.css", "Common/FloatingWhatsApp.css", "Common/festivals/PublicDecorations.css", "Common/AdminDashboard.css", "Common/UnifiedEnquiries.css", "Common/AdminTools.css", "Common/GmailVerification.css", "Common/staff/staff.css", "Common/staff/calendar.css", "Common/staff-portal/portal.css", "Common/invoices/Invoices.css", "Common/JourneyBilling.css", "Common/ActivityHistory.css", "Common/festivals/FestivalManagement.css", "Common/PaymentManagement.css", "Common/panel/PanelLayout.css", "responsive.css", "Common/panel/PanelTheme.css"];
+  const cssFiles = ["index.css", "Comopents/Navbar.css", "Comopents/Home.css", "Common/FloatingWhatsApp.css", "Common/festivals/PublicDecorations.css", "Common/AdminDashboard.css", "Common/UnifiedEnquiries.css", "Common/AdminTools.css", "Common/GmailVerification.css", "Common/staff/staff.css", "Common/staff/calendar.css", "Common/staff-portal/portal.css", "Common/invoices/Invoices.css", "Common/JourneyBilling.css", "Common/ActivityHistory.css", "Common/festivals/FestivalManagement.css", "Common/PaymentManagement.css", "Common/panel/PanelLayout.css", "responsive.css", "Common/panel/PanelTheme.css"];
   const css = cssFiles.map((path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8").replace(/@import\s+[^;]+;/g, "")).join("\n");
   const entries = ["NEW", "PENDING", "IN_PROGRESS", "FOLLOW_UP", "RESOLVED", "CANCELLED", "CLOSED"].map((status, index) => ({ _id: String(index), name: "Responsive test guest", email: "guest@example.com", reference: `TEST-${index}`, message: "Message with a long address guest@example.com", source: index < 3 ? ["WEBSITE", "WHATSAPP", "GMAIL"][index] : "WEBSITE", ...(index === 3 ? { contactChannel: "email" } : index === 4 ? { enquiryKind: "CONTACT" } : index === 5 ? { enquiryKind: "PLAN_TRIP" } : {}), status, receivedAt: "2026-11-01T10:00:00Z" }));
   const data = { enquiries: entries, total: entries.length, pages: 1, stats: { total: entries.length, NEW: 1, IN_PROGRESS: 1, RESOLVED: 1, CLOSED: 1 } };
@@ -53,25 +53,48 @@ export async function verifyResponsive(vite) {
       assert.equal(element(".nav-plan-trip").closest("nav"), null);
       assert.notEqual(computed(".nav-plan-trip").display, "none", `${width}: navbar trip button remains visible`);
       assert.equal(element(".nav-plan-trip").getAttribute("href"), "/request-quote");
-      const companyIntro = element(".home-company-intro");
-      assert.equal(companyIntro.previousElementSibling.classList.contains("home-hero"), true, `${width}: company introduction follows the hero`);
-      assert.equal(companyIntro.querySelector("h2").textContent, "About");
-      assert.ok(companyIntro.textContent.includes("a decade of dedicated services to tourism"));
-      assert.equal(companyIntro.querySelector('a[href="/about"]').textContent.trim(), "More view", `${width}: More view opens About Us`);
-      assert.equal(computed(".home-company-intro .container").flexDirection, width <= 900 ? "column" : "row", `${width}: company introduction adapts to mobile`);
-      assert.equal(computed(".home-company-intro-copy").flexDirection, width <= 900 ? "column" : "row", `${width}: company copy and About link adapt to mobile`);
-      const availablePlaces = element(".available-places-section");
-      assert.equal(win.document.querySelectorAll(".available-places-section").length, 1);
-      assert.equal(availablePlaces.previousElementSibling, companyIntro, `${width}: available places follows the company introduction`);
-      assert.ok(availablePlaces.textContent.includes("Available places"));
-      assert.ok(availablePlaces.textContent.includes("Follow your curiosity."));
-      assert.ok(availablePlaces.textContent.includes("Find your next journey."));
-      const directions = element(".home-regions");
-      assert.equal(win.document.querySelectorAll(".home-regions").length, 1);
-      assert.equal(directions.previousElementSibling, availablePlaces, `${width}: direction choices follow available places`);
-      assert.ok(directions.textContent.includes("Choose your direction"));
-      assert.ok(directions.textContent.includes("Start anywhere."));
-      assert.ok(directions.textContent.includes("Go deeper."));
+      const compact = width <= 760;
+      const shortcuts = element(".home-shortcuts");
+      assert.equal(shortcuts.previousElementSibling, element(".home-feature"), `${width}: shortcuts follow the hero`);
+      assert.equal(shortcuts.querySelectorAll("a").length, 4);
+      assert.ok(shortcuts.querySelector('a[href="/request-quote"]'));
+      assert.equal(element("#home-destinations").previousElementSibling, shortcuts, `${width}: destinations follow the shortcuts`);
+      assert.equal(element('.home-feature a[href="#home-destinations"]').hash, "#home-destinations");
+      assert.equal(computed(".home-shortcuts").gridTemplateColumns, `repeat(${compact ? 2 : 4}, minmax(0, 1fr))`);
+      for (const [section, count, desktopColumns] of [["destinations", 8, 4], ["packages", 5, 5], ["regions", 5, 5], ["journeys", 4, 4]]) {
+        const grid = `#home-${section} .home-card-grid`;
+        const cards = section === "packages"
+          ? [...element(grid).querySelectorAll('.home-card-marquee-group:not([aria-hidden="true"]) > a.home-photo-card')]
+          : [...element(grid).querySelectorAll("a.home-photo-card")];
+        assert.equal(cards.length, count, `${width}: ${section} card count`);
+        assert.equal(new Set(cards.map((card) => card.href)).size, count, `${width}: unique ${section} routes`);
+        assert.ok(cards.every((card) => card.querySelector('img[loading="lazy"][srcset]')));
+        if (section === "packages") {
+          const duplicateGroup = element(`${grid} .home-card-marquee-group[aria-hidden="true"]`);
+          assert.equal(duplicateGroup.querySelectorAll("a.home-photo-card").length, count, `${width}: duplicate package cards complete the loop`);
+          assert.ok(duplicateGroup.hasAttribute("inert"), `${width}: duplicate package cards cannot receive focus`);
+          assert.equal(computed(grid).display, "block", `${width}: package marquee spans the card row`);
+          assert.equal(computed(grid).overflow, "hidden", `${width}: package marquee clips its track`);
+        } else if (section === "regions" || section === "journeys") {
+          const slide = `${grid} .home-card-loop-slide`;
+          const toggle = element(`#home-${section} .home-card-loop-toggle`);
+          assert.equal(toggle.getAttribute("aria-controls"), element(grid).id);
+          assert.ok(cards.every((card) => !card.closest("[inert], [aria-hidden='true']")));
+          assert.equal(computed(grid).overflow, "clip", `${width}: ${section} cards are clipped to their row`);
+          assert.equal(computed(slide).animationName, "home-card-loop-scroll");
+          assert.equal(computed(slide).animationIterationCount, "infinite");
+          assert.equal(computed(slide).animationDirection, section === "journeys" ? "reverse" : "normal");
+          element(grid).setAttribute("data-paused", "true");
+          assert.equal(computed(slide).animationPlayState, "paused");
+          element(grid).removeAttribute("data-paused");
+        } else {
+          const columns = compact ? 2 : width <= 1050 ? 3 : desktopColumns;
+          assert.equal(computed(grid).gridTemplateColumns, `repeat(${columns}, minmax(0, 1fr))`);
+        }
+      }
+      assert.ok(element('.home-company a[href="/about"]'));
+      assert.equal(computed(".home-feature").alignItems, compact ? "end" : "center");
+      assert.equal(computed(".home-feature-scene").position, "absolute");
       assert.equal(win.document.querySelector(".home-plan-float"), null, `${width}: homepage has no floating Plan Your Trip button`);
       assert.equal(element(".whatsapp-float").getAttribute("href"), "https://wa.me/919319140846");
       assert.equal(computed(".floating-contact-links").position, "fixed");
@@ -79,7 +102,6 @@ export async function verifyResponsive(vite) {
       element(".navigation").classList.add("navigation-open");
       assert.equal(win.document.querySelector(".home-plan-float"), null);
       element(".navigation").classList.remove("navigation-open");
-      assert.equal(computed(".home-hero-photo").position, width <= 900 ? "relative" : "absolute");
       assert.equal(computed(".dashboard-desktop-list").display, width <= 800 ? "none" : "block");
       const scrolling = computed(".attendance-calendar-grid");
       assert.equal(scrolling.overflowX || scrolling.overflow, "auto", `${width}: report tables contain their own scrolling`);

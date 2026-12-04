@@ -168,7 +168,7 @@ try {
   for (const value of ["TripAdvisor award-winning company", "Certificate of Excellence award", "100% customizable", "Local experts. Middleman-free pricing.", "No hidden charges", "travel permits, lodging and meals"]) {
     assert.ok(home.toLowerCase().includes(value.toLowerCase()), `homepage travel benefits: missing ${value}`);
   }
-  assert.equal((home.match(/class="home-benefit-card"/g) || []).length, 4, "homepage shows the four distinct benefits once");
+  assert.equal((home.match(/<article class="home-info-card">/g) || []).length, 4, "homepage shows the four distinct benefits once");
   for (const value of ["Payment policy", "NEFT/ RTGS", "Remarks", "Rohtang pass", "Only the commitment’s/ communication exchanged through mail will be applicable.", "Cancellation policy", "There will be no refunds for no-shows."]) assert.ok(pages.get("/privacy-policy").includes(value), `privacy policy includes ${value}`);
   for (const value of ["Terms &amp; Conditions", "Using this website", "Reservations", "Current account number: 921020029366590", "Children policy", "Hotels policy", "Refunds", "Air ticket cancellation and layover policy", "Railway ticket cancellation", "Complaints", "Other conditions", "Within one week of departure: 100%."]) assert.ok(pages.get("/terms-and-conditions").toLowerCase().includes(value.toLowerCase()), `terms page includes ${value}`);
   for (const [route, html] of pages) {
