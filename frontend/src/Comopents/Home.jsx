@@ -199,16 +199,16 @@ export default function Home() {
         </div>
         <figure className="home-feature-scene">
           <img
-            src="/images/travel/jaipur-1-1280.webp"
-            srcSet="/images/travel/jaipur-1-640.webp 640w, /images/travel/jaipur-1-1280.webp 1280w"
+            src="/images/travel/varanasi-tour-1-1280.webp"
+            srcSet="/images/travel/varanasi-tour-1-640.webp 640w, /images/travel/varanasi-tour-1-1280.webp 1280w"
             sizes="100vw"
-            alt="Hawa Mahal rises above the pink streets of Jaipur, Rajasthan"
+            alt="Historic ghats along the Ganges in Varanasi"
             width="1280"
             height="1920"
             decoding="async"
             fetchPriority="high"
           />
-          <figcaption><Icon name="pin" size={16} /> Hawa Mahal · Jaipur</figcaption>
+          <figcaption><Icon name="pin" size={16} /> Varanasi Ghats · Uttar Pradesh</figcaption>
         </figure>
       </section>
 
