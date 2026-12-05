@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Icon, JourneyCTA } from "../Common/SiteUI";
 import { TravelPhoto } from "../Common/TravelUI";
 import { PromotionDisplay } from "../Common/Promotions";
+import phoneHeroImage from "../assets/SliderImg/Phone view.webp";
+import desktopHeroImage from "../assets/SliderImg/slider (2).png";
 import {
   destinationPath, destinations, indiaJourneys, indiaPath,
   packagePath, regionPath, regions, tourPackages,
@@ -198,16 +200,15 @@ export default function Home() {
           </div>
         </div>
         <figure className="home-feature-scene">
-          <img
-            src="/images/travel/varanasi-tour-1-1280.webp"
-            srcSet="/images/travel/varanasi-tour-1-640.webp 640w, /images/travel/varanasi-tour-1-1280.webp 1280w"
-            sizes="100vw"
-            alt="Historic ghats along the Ganges in Varanasi"
-            width="1280"
-            height="1920"
-            decoding="async"
-            fetchPriority="high"
-          />
+          <picture>
+            <source media="(max-width: 760px)" srcSet={phoneHeroImage} />
+            <img
+              src={desktopHeroImage}
+              alt="The ghats of Varanasi along the Ganges at sunset"
+              decoding="async"
+              fetchPriority="high"
+            />
+          </picture>
           <figcaption><Icon name="pin" size={16} /> Varanasi Ghats · Uttar Pradesh</figcaption>
         </figure>
       </section>
