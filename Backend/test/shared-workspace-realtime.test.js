@@ -91,7 +91,7 @@ test("enquiries, vouchers, invoices and history update live across Admin, Techni
       assert.equal(await db.collection("staff_notifications").countDocuments({ staffId: employees[2]._id, enquiryId: saved._id.toString() }), 0);
       for (const panel of panels) assert.ok((await json(panel, "enquiries")).enquiries.some((row) => row.reference === reference));
     });
-    const hotel = (await json(panels[1], "hotels", "POST", { name: "Shared Hotel", address: "Delhi", starRating: "4-Star (Upscale / Deluxe)", amount: 1000 })).hotel;
+    const hotel = (await json(panels[1], "hotels", "POST", { name: "Shared Hotel", address: "Delhi", phone: "+91 98765 43210", starRating: "4-Star (Upscale / Deluxe)" })).hotel;
     const gst = (await json(panels[1], "gst", "POST", { gstNumber: "07ABCDE1234F1Z5" })).gstRate;
     const office = (await json(panels[1], "office-addresses", "POST", { address: "Shared Delhi office" })).address;
     const invoiceBody = { invoiceDate: invoiceToday(), totalPerson: 2, totalAmount: "1500", headerAddressId: office._id, branchAddressId: office._id, gstId: gst._id, recipientDetails: "Delhi", description: "Shared service", notes: invoiceNotes, invoiceType: "invoice" };

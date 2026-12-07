@@ -40,7 +40,7 @@ test("journey billing persists CRUD, unique invoices, pricing, filters and docum
   let hotel, gst, office, body, saved;
   try {
     cookie = cookieHeader(await request("/admin/login", { method: "POST", body: { email: config.adminEmail, password: config.adminPassword } }));
-    hotel = (await json("/admin/hotels", { method: "POST", body: { name: "Billing test stay", address: "12 Test Road, Jaipur", starRating: "4-Star (Upscale / Deluxe)", amount: 5000.25 } })).hotel;
+    hotel = (await json("/admin/hotels", { method: "POST", body: { name: "Billing test stay", address: "12 Test Road, Jaipur", phone: "+91 98765 43210", starRating: "4-Star (Upscale / Deluxe)" } })).hotel;
     gst = (await json("/admin/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
     office = (await json("/technical/office-addresses", { method: "POST", body: { name: "Delhi office", address: "12 Office Road, New Delhi 110001", phone: "+91 11 41715155" } })).address;
     body = { hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "MAP", guestName: "Test Guest", voucherDate: "2026-11-13", requirement: "Two rooms and airport transfer.\nVegetarian meals.", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi airport", departureDate: "2026-12-03", departurePlace: "Jaipur station", basePrice: "5000.25", status: "confirmed", logoKey: "joy_vacation" };

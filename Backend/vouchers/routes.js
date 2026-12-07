@@ -38,7 +38,7 @@ export function registerVoucherRoutes({ management, db, requireAdmin, config, re
       db.collection("gst_rates").findOne({ _id: new ObjectId(body.gstId) }),
       officeAddressId ? db.collection(officeCollection).findOne({ _id: new ObjectId(officeAddressId) }) : null,
     ]);
-    const hotel = hotelRecord ? { name: hotelRecord.name, address: hotelRecord.address, starRating: hotelRecord.starRating, amount: hotelRecord.amount } : previous?.hotelId === body.hotelId ? previous.hotel : null;
+    const hotel = hotelRecord ? { name: hotelRecord.name, address: hotelRecord.address, phone: hotelRecord.phone, starRating: hotelRecord.starRating } : previous?.hotelId === body.hotelId ? previous.hotel : null;
     const gst = gstRecord ? { gstNumber: companyGstNumber(gstRecord) } : previous?.gstId === body.gstId ? { gstNumber: previous.gst.gstNumber } : null;
     const officeAddress = officeRecord ? { name: officeRecord.name || voucherCompany.name, address: officeRecord.address, phone: officeRecord.phone || "" } : previous && (previous.officeAddressId || "") === officeAddressId ? voucherOffice(previous) : null;
     if (!officeAddress) throw billingError("This office address no longer exists. Refresh your selections.", 400, { officeAddressId: "Select an existing office address." });
@@ -54,7 +54,7 @@ export function registerVoucherRoutes({ management, db, requireAdmin, config, re
   }
   management.get("/vouchers/options", ...guard, async (req, res) => {
     const [hotels, gstRates, usedHotels, usedGst, officeAddresses, usedOffices] = await Promise.all([
-      db.collection("hotels").find({}, { projection: { name: 1, address: 1, starRating: 1, amount: 1 } }).sort({ name: 1 }).limit(500).toArray(),
+      db.collection("hotels").find({}, { projection: { name: 1, address: 1, phone: 1, starRating: 1 } }).sort({ name: 1 }).limit(500).toArray(),
       db.collection("gst_rates").find({}, { projection: { name: 1, gstNumber: 1, version: 1 } }).sort({ gstNumber: 1, _id: 1 }).toArray(),
       records().aggregate([{ $match: scope(req) }, { $group: { _id: "$hotelId", name: { $first: "$hotel.name" } } }, { $limit: 500 }]).toArray(),
       records().aggregate([{ $match: scope(req) }, { $group: { _id: "$gstId", gstNumber: { $first: "$gst.gstNumber" } } }, { $limit: 500 }]).toArray(),

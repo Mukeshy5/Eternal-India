@@ -250,22 +250,21 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
     }
   });
   const hotelStars = ["1-Star (Budget)", "2-Star (Tourist Class)", "3-Star (Mid-Scale / First Class)", "4-Star (Upscale / Deluxe)", "5-Star (Luxury / Superior Deluxe)"];
-  const parseMoney = (value) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Math.round(Number(value) * 100) / 100 : null;
   const parseHotel = (body) => {
     const name = typeof body?.name === "string" ? body.name.trim().slice(0, 160) : "";
     const address = typeof body?.address === "string" ? body.address.trim().slice(0, 300) : "";
+    const phone = typeof body?.phone === "string" ? body.phone.trim().slice(0, 30) : "";
     const starRating = typeof body?.starRating === "string" ? body.starRating : "";
-    const amount = parseMoney(body?.amount);
-    if (!name || !address || !hotelStars.includes(starRating) || amount === null) return null;
-    return { name, address, starRating, amount };
+    if (!name || !address || !phone || !hotelStars.includes(starRating)) return null;
+    return { name, address, phone, starRating };
   };
   management.get("/hotels", requireAdmin, async (_req, res) => {
-    const hotels = await db.collection("hotels").find({}, { projection: { name: 1, address: 1, starRating: 1, amount: 1, createdAt: 1, updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(500).toArray();
+    const hotels = await db.collection("hotels").find({}, { projection: { name: 1, address: 1, phone: 1, starRating: 1, createdAt: 1, updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(500).toArray();
     res.json({ hotels });
   });
   management.post("/hotels", requireAdmin, async (req, res) => {
     const hotel = parseHotel(req.body);
-    if (!hotel) return res.status(400).json({ message: "Enter a valid hotel name, address, category and amount." });
+    if (!hotel) return res.status(400).json({ message: "Enter a valid hotel name, address, contact number and star category." });
     const now = new Date();
     const result = await db.collection("hotels").insertOne({ ...hotel, createdAt: now, updatedAt: now });
     res.status(201).json({ hotel: { _id: result.insertedId, ...hotel, createdAt: now, updatedAt: now } });
@@ -273,9 +272,9 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
   management.patch("/hotels/:id", requireAdmin, async (req, res) => {
     if (!/^[a-f\d]{24}$/i.test(req.params.id)) return res.status(400).json({ message: "Choose a valid hotel." });
     const hotel = parseHotel(req.body);
-    if (!hotel) return res.status(400).json({ message: "Enter a valid hotel name, address, category and amount." });
+    if (!hotel) return res.status(400).json({ message: "Enter a valid hotel name, address, contact number and star category." });
     const updatedAt = new Date();
-    const saved = await db.collection("hotels").findOneAndUpdate({ _id: new ObjectId(req.params.id) }, { $set: { ...hotel, updatedAt }, $unset: { gst: "" } }, { returnDocument: "after", projection: { name: 1, address: 1, starRating: 1, amount: 1, createdAt: 1, updatedAt: 1 } });
+    const saved = await db.collection("hotels").findOneAndUpdate({ _id: new ObjectId(req.params.id) }, { $set: { ...hotel, updatedAt }, $unset: { gst: "", amount: "" } }, { returnDocument: "after", projection: { name: 1, address: 1, phone: 1, starRating: 1, createdAt: 1, updatedAt: 1 } });
     if (!saved) return res.status(404).json({ message: "Hotel not found." });
     res.json({ message: "Hotel updated.", hotel: saved });
   });

@@ -33,7 +33,7 @@ test("office addresses, number-only GST and voucher meal plans use shared authen
     await t.test("all master data requires authentication in both panels", async () => {
       for (const panel of ["admin", "technical"]) for (const path of ["office-addresses", "gst", "vouchers/options"]) assert.equal((await request(`/${panel}/${path}`)).status, 401);
       cookie = cookieHeader(await request("/admin/login", { method: "POST", body: { email: config.adminEmail, password: config.adminPassword } }));
-      hotel = (await json("/admin/hotels", { method: "POST", body: { name: "Office QA Hotel", address: "Hotel Road, Jaipur", starRating: "4-Star (Upscale / Deluxe)", amount: 5000.25 } })).hotel;
+      hotel = (await json("/admin/hotels", { method: "POST", body: { name: "Office QA Hotel", address: "Hotel Road, Jaipur", phone: "+91 98765 43210", starRating: "4-Star (Upscale / Deluxe)" } })).hotel;
     });
     await t.test("office CRUD validates, prevents duplicates and stale edits, and is shared between panels", async () => {
       assert.equal((await request("/technical/office-addresses", { method: "POST", body: { name: "", address: "x" } })).status, 400);

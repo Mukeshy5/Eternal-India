@@ -125,7 +125,7 @@ test("Staff Panel shares business records while protecting personal data and wri
       await json("/staff/notifications/read-all", { auth: staffCookie, method: "PATCH", body: {} }); assert.equal((await json("/staff/notifications", { auth: staffCookie })).unread, 0);
     });
     await t.test("voucher history and PDFs are shared while mutations retain ownership checks", async () => {
-      const hotel = (await json("/technical/hotels", { method: "POST", body: { name: "Portal hotel", address: "Delhi", starRating: "4-Star (Upscale / Deluxe)", amount: 1000 } })).hotel;
+      const hotel = (await json("/technical/hotels", { method: "POST", body: { name: "Portal hotel", address: "Delhi", phone: "+91 98765 43210", starRating: "4-Star (Upscale / Deluxe)" } })).hotel;
       const gst = (await json("/technical/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
       const office = (await json("/technical/office-addresses", { method: "POST", body: { name: "Delhi office", address: "12 Office Road, Delhi", phone: "+91 11 41715155" } })).address;
       invoiceOptions = { gstId: gst._id, branchAddressId: office._id, headerAddressId: office._id };
