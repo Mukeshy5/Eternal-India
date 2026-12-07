@@ -5,6 +5,7 @@ import joyVacationQr from "../../assets/QR/Joyvacation QR.jpeg";
 import eternalIndiaStamp from "../../assets/Stamp and Signature/Eternal India Stamp .png";
 import joyVacationStamp from "../../assets/Stamp and Signature/Joy Vacation Stamp.png";
 import { invoiceBank, joyVacationBank, invoiceBankLabelsForBrand, invoiceBrandName, invoiceMoney, invoiceDateLabel, invoiceNotesForBrand, invoiceWebsite } from "../../../../shared/invoices.js";
+import { permanentCompanyPhone } from "../../../../shared/companyContacts.js";
 
 export default function InvoiceTemplate({ invoice, draft = false }) {
   const isJoyVacation = invoice.logoKey === "joy_vacation";
@@ -20,6 +21,7 @@ export default function InvoiceTemplate({ invoice, draft = false }) {
   const logoLabel = invoiceBrandName(invoice.logoKey), stamp = invoice.logoKey === "joy_vacation" ? joyVacationStamp : eternalIndiaStamp;
   const website = invoiceWebsite(invoice.logoKey);
   const headerAddress = invoice.companyAddress || (draft ? "Printout top address *" : "");
+  const companyPhone = invoice.companyPhone || permanentCompanyPhone;
   const hasGst = invoice.gstPercent !== undefined && invoice.gstPercent !== null && invoice.gstPercent !== "";
   return <article className="invoice-document" aria-label="Invoice document">
     <img className="invoice-document-watermark" src={logoAsset} alt="" aria-hidden="true" />
@@ -28,6 +30,7 @@ export default function InvoiceTemplate({ invoice, draft = false }) {
       <div>
         {invoice.invoiceType === "tax_invoice" && <h2>TAX INVOICE</h2>}
         {headerAddress && <span className="invoice-company-address">{headerAddress}</span>}
+        <span className="invoice-company-address">Contact: {companyPhone}</span>
         {invoice.invoiceNumber && <strong>{invoice.invoiceNumber}</strong>}
         <span>{invoiceDateLabel(invoice.invoiceDate)}</span>
       </div>

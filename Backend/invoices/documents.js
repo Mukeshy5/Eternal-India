@@ -2,6 +2,7 @@ import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import { fileURLToPath } from "node:url";
 import { invoiceBankForBrand, invoiceBrandName, invoiceBankLabelsForBrand, invoiceDateLabel, invoiceMoney, invoiceNotesForBrand, invoiceWebsite } from "../../shared/invoices.js";
+import { permanentCompanyPhone } from "../../shared/companyContacts.js";
 
 const font = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
 const eternalIndiaQr = fileURLToPath(new URL("../../frontend/src/assets/paymentpng/payment-QR.png", import.meta.url));
@@ -53,6 +54,7 @@ async function renderInvoicePdf(invoice) {
       const detailsWidth = width - 170, detailsX = right - detailsWidth;
       const details = { width: detailsWidth, align: "right" };
       if (invoice.companyAddress) text(invoice.companyAddress, detailsX, 68, 7.5, muted, { ...details, lineGap: 1 });
+      text(`Contact: ${invoice.companyPhone || permanentCompanyPhone}`, detailsX, doc.y + 2, 7.5, muted, details);
       const date = invoiceDateLabel(invoice.invoiceDate);
       const identity = `${invoice.invoiceNumber}  |  ${date}`;
       const identityY = Math.max(89, doc.y + 4);

@@ -6,7 +6,7 @@ import eternalIndiaLogo from "../assets/logo.webp";
 import joyVacationLogo from "../assets/bill logo/Joy Vacation logo.png";
 import "./BillingDocument.css";
 export default function BillingDocument({ voucher: v }) {
-  const office = voucherOffice(v), phone = office.phone || company.phone;
+  const office = voucherOffice(v), phone = v.companyPhone || company.phone;
   const logo = v.logoKey === "joy_vacation" ? joyVacationLogo : eternalIndiaLogo;
   const logoLabel = v.logoKey === "joy_vacation" ? "Joy Vacation" : "Eternal India";
   const stamp = v.logoKey === "joy_vacation" ? joyVacationStamp : eternalIndiaStamp, website = voucherWebsite(v.logoKey);

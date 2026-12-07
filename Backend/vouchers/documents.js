@@ -33,7 +33,7 @@ export async function voucherPdf(voucher) {
     stampPromises.set(logoKey, sharp(stampPath).png().toBuffer().catch((error) => { stampPromises.delete(logoKey); throw error; }));
   }
   const [logo, stamp] = await Promise.all([logoPromise, stampPromises.get(logoKey)]);
-  const office = voucherOffice(voucher), website = voucherWebsite(logoKey), contact = `${office.phone || company.phone}   |   ${website}`;
+  const office = voucherOffice(voucher), website = voucherWebsite(logoKey), contact = `${voucher.companyPhone || company.phone}   |   ${website}`;
   return pdf((doc) => {
     const left = 36, width = doc.page.width - left * 2, right = left + width;
     const plum = "#71314f", gold = "#c8a56e", ink = "#25364b", muted = "#7c7080", rule = "#e7dfe4";

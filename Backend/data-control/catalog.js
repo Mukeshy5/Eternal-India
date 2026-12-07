@@ -14,7 +14,7 @@ export const catalog = {
 export const businessCollections = [...new Set([
   ...Object.values(catalog).map(x => x.collection), "enquiry_history", "enquiry_deleted_submissions",
   "payment_webhook_events", "billing_counters", "invoice_requests", "journey_invoice_reservations",
-  "hotels", "gst_rates", "office_addresses", "staff", "staff_settings", "employment_letters",
+  "hotels", "gst_rates", "office_addresses", "company_contacts", "staff", "staff_settings", "employment_letters",
   "employment_letter_settings", "employment_letter_counters", "employment_letter_images",
   "tour_promotions", "offer_images", "festival_decorations", "festival_schedules", "decoration_assets",
   "decoration_effects", "decoration_settings", "decoration_activity",

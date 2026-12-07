@@ -4,6 +4,7 @@ export async function ensureVoucherModels(db) {
   const schema = { bsonType: "object", required: ["invoiceNumber", "guestName", "hotelId", "gstId", "hotel", "gst", "pricing", "revision", "createdAt", "updatedAt"], properties: {
     invoiceNumber: { ...text, pattern: "^[0-9]{5}$" }, guestName: { ...text, maxLength: 160 }, hotelId: text, gstId: text,
     officeAddressId: { ...text, pattern: "^(|[a-fA-F0-9]{24})$" }, mealPlan: { enum: ["", "CP", "MAP", "AP"] },
+    companyContactId: { ...text, pattern: "^(permanent|[a-fA-F0-9]{24})$" }, companyPhone: { ...text, maxLength: 30 },
     officeAddress: { bsonType: "object", required: ["name", "address", "phone"], properties: { name: { ...text, maxLength: 100 }, address: { ...text, maxLength: 600 }, phone: { ...text, maxLength: 100 } } },
     pricingMode: { enum: ["amount_only", "legacy_tax"] }, hotel: { bsonType: "object" }, gst: { bsonType: "object", required: ["gstNumber"] }, pricing: { bsonType: "object" },
     revision: { bsonType: ["int", "long", "double"], minimum: 1 }, createdAt: { bsonType: "date" }, updatedAt: { bsonType: "date" },

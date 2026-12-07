@@ -56,7 +56,15 @@ test("invoice APIs persist manual numbers, authorize, synchronize and generate P
       const address = (await json("/admin/office-addresses", { method: "POST", body: { address: "12 Garden Road, New Delhi" } })).address;
       const headerAddress = (await json("/admin/office-addresses", { method: "POST", body: { address: "ETERNAL INDIA, 20 Connaught Place, New Delhi" } })).address;
       const gst = (await json("/admin/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
-      base = { ...base, headerAddressId: headerAddress._id, branchAddressId: address._id, gstId: gst._id };
+      const contact = (await json("/admin/contacts", { method: "POST", body: { label: "Accounts team", phone: "+91 98765 43210" } })).contact;
+      const savedContacts = await json("/admin/contacts");
+      assert.equal(savedContacts.contacts.find((item) => item._id === contact._id).phone, contact.phone);
+      assert.equal(savedContacts.contacts.find((item) => item._id === "permanent").phone, "+91 11 41715155");
+      const contactOptions = await json("/invoices/options");
+      assert.equal(contactOptions.contacts.find((item) => item._id === "permanent").phone, "+91 11 41715155");
+      assert.equal(contactOptions.contacts.find((item) => item._id === contact._id).phone, contact.phone);
+      assert.equal((await request("/admin/contacts/permanent", { method: "DELETE" })).status, 400, "the permanent number cannot be removed");
+      base = { ...base, headerAddressId: headerAddress._id, branchAddressId: address._id, gstId: gst._id, companyContactId: contact._id };
     });
     await t.test("server validates input and snapshots trusted bank details and amount", async () => {
       for (const invoiceNumber of [undefined, "  ", 123, "x".repeat(65), "EI\n001"]) {
@@ -69,7 +77,7 @@ test("invoice APIs persist manual numbers, authorize, synchronize and generate P
       invoice = (await create({ gstId: "", totalPaise: 1, companyBankDetails: { accountNumber: "forged" }, paymentQrAsset: "bad", invoiceNumber: " EI/QA/001 ", createdBy: { name: "forged" } })).invoice;
       assert.equal(invoice.logoKey, "joy_vacation");
       assert.equal(invoice.agentName, "Invoice QA Agent");
-      assert.equal(invoice.invoiceNumber, "EI/QA/001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.equal(invoice.companyAddress, "ETERNAL INDIA, 20 Connaught Place, New Delhi"); assert.deepEqual(invoice.companyBankDetails, { ...joyVacationBank, branch: "12 Garden Road, New Delhi" }); assert.equal(invoice.gstId, ""); assert.equal(invoice.paymentQrAsset, "Joyvacation QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
+      assert.equal(invoice.invoiceNumber, "EI/QA/001"); assert.equal(invoice.totalAmount, 60000); assert.equal(invoice.totalPaise, 6000000); assert.equal(invoice.companyAddress, "ETERNAL INDIA, 20 Connaught Place, New Delhi"); assert.deepEqual(invoice.companyBankDetails, { ...joyVacationBank, branch: "12 Garden Road, New Delhi" }); assert.equal(invoice.gstId, ""); assert.equal(invoice.companyContactId, base.companyContactId); assert.equal(invoice.companyPhone, "+91 98765 43210"); assert.equal(invoice.paymentQrAsset, "Joyvacation QR"); assert.equal(invoice.createdBy.email, config.adminEmail);
       const saved = await db.collection(invoiceCollection).findOne({ _id: new ObjectId(invoice._id) }); assert.equal(saved.totalAmount, 60000); assert.ok(saved.createdAt instanceof Date);
       await assert.rejects(db.collection(invoiceCollection).insertOne({ clientName: "Malformed" }), (error) => error.code === 121);
       assert.equal((await json(`/technical/invoices/${invoice._id}`, { auth: technicalCookie })).invoice.invoiceNumber, invoice.invoiceNumber);

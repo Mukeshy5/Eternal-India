@@ -45,6 +45,21 @@ test("production data control refuses to start without an absolute persistent ba
     await assert.rejects(control.initialize(), /DATA_CONTROL_BACKUP_DIR/);
   }
 });
+
+test("bounded company-contact writes skip full storage inventory admission", async () => {
+  let reservations = 0;
+  const app = express();
+  app.use("/api", storageWriteGuard({ reserveWrite: async () => { reservations++; return "write:test"; } }));
+  app.post("/api/admin/contacts", (_req, res) => res.sendStatus(201));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/contacts`, { method: "POST" });
+    assert.equal(response.status, 201);
+    assert.equal(reservations, 0);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test("Render MongoDB backup roots may be on a different drive from upload and temporary roots", { skip: process.platform !== "win32" }, () => {
   const db = { databaseName: "startup-check", collection: () => ({}) };
   assert.doesNotThrow(() => createDataControl({ db, config: { render: true, dataControl: { uploadDirectory: "C:\\data-control-test\\uploads", tempDirectory: "C:\\data-control-test\\temporary" } } }));

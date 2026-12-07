@@ -3,6 +3,7 @@ import { api } from "../api";
 import { calculateInvoice, invoiceBank, joyVacationBank, invoiceLogoOptions, invoiceNotes, invoiceNumberMaxLength, invoiceToday, invoiceMoney } from "../../../../shared/invoices.js";
 import { usePanelNavigationGuard } from "../panel/PanelNavigationContext";
 import InvoiceTemplate from "./InvoiceTemplate";
+import { permanentCompanyPhone } from "../../../../shared/companyContacts.js";
 
 export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, apiBase = "/admin", onUnauthorized }) {
   const [initial] = useState(() => ({
@@ -18,6 +19,7 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     headerAddressId: invoice?.headerAddressId || "",
     branchAddressId: invoice?.branchAddressId || "",
     gstId: invoice?.gstId || "",
+    companyContactId: invoice?.companyContactId || "permanent",
     recipientDetails: invoice?.recipientDetails || "",
     description: invoice?.description || "Travel / Tour Services",
     notes: invoice?.notes ?? invoiceNotes,
@@ -41,9 +43,12 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
       try {
         do {
           loadState.reload = false;
-          const result = await api(`${apiBase}/vouchers/options`, { signal: controller.signal });
+          const [result, contactOptions] = await Promise.all([
+            api(`${apiBase}/vouchers/options`, { signal: controller.signal }),
+            api(`${apiBase}/invoices/options`, { signal: controller.signal }),
+          ]);
           if (!controller.signal.aborted) {
-            setOptions({ officeAddresses: result.officeAddresses, gstRates: result.gstRates });
+            setOptions({ officeAddresses: result.officeAddresses, gstRates: result.gstRates, contacts: contactOptions.contacts });
             setOptionsError("");
           }
         } while (loadState.reload && !controller.signal.aborted);
@@ -89,6 +94,8 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
   const previewHeaderAddress = selectedHeaderAddress?.address || (form.headerAddressId === initial.headerAddressId ? invoice?.companyAddress : "");
   const selectedAddress = officeAddresses.find((item) => item._id === form.branchAddressId);
   const selectedGst = gstRates.find((item) => item._id === form.gstId);
+  const selectedContact = options?.contacts.find((item) => item._id === form.companyContactId);
+  const previewCompanyPhone = selectedContact?.phone || (form.companyContactId === invoice?.companyContactId ? invoice?.companyPhone : "") || permanentCompanyPhone;
   const isJoyVacation = form.logoKey === "joy_vacation";
   const previewBank = isJoyVacation ? {
     ...joyVacationBank,
@@ -115,10 +122,11 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
       <label className="invoice-field invoice-field-wide"><span>Printout top address *</span><select name="headerAddressId" required={!(invoice && !invoice.headerAddressId)} value={form.headerAddressId} onChange={change} aria-invalid={!!errors.headerAddressId}><option value="">Select address for the top of printout</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{invoice?.headerAddressId && !officeAddresses.some((item) => item._id === invoice.headerAddressId) && <option value={invoice.headerAddressId}>{invoice.companyAddress} (saved snapshot)</option>}</select>{errors.headerAddressId && <small role="alert">{errors.headerAddressId}</small>}{selectedHeaderAddress && <p className="invoice-info"><b>Top address live preview:</b> {selectedHeaderAddress.address}</p>}</label>
       <label className="invoice-field"><span>Branch address *</span><select name="branchAddressId" required={isJoyVacation || !legacyBankSnapshot} value={form.branchAddressId} onChange={change} aria-invalid={!!errors.branchAddressId}><option value="">Select saved office address</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{invoice?.branchAddressId && !officeAddresses.some((item) => item._id === invoice.branchAddressId) && <option value={invoice.branchAddressId}>{invoice.companyBankDetails.branch} (saved snapshot)</option>}</select>{errors.branchAddressId && <small role="alert">{errors.branchAddressId}</small>}</label>
       <label className="invoice-field"><span>GST number {isJoyVacation ? "(optional)" : "*"}</span><select name="gstId" required={!isJoyVacation && !legacyBankSnapshot} value={form.gstId} onChange={change} aria-invalid={!!errors.gstId}><option value="">Select company GST number</option>{gstRates.map((item) => <option key={item._id} value={item._id} disabled={!item.gstNumber}>{item.gstNumber || "GST number not configured"}</option>)}{invoice?.gstId && !gstRates.some((item) => item._id === invoice.gstId) && <option value={invoice.gstId}>{invoice.companyBankDetails.gstin} (saved snapshot)</option>}</select>{errors.gstId && <small role="alert">{errors.gstId}</small>}</label>
+      <label className="invoice-field"><span>Company contact number *</span><select name="companyContactId" required value={form.companyContactId} onChange={change} aria-invalid={!!errors.companyContactId}>{(options?.contacts || []).map((item) => <option key={item._id} value={item._id}>{item.label} · {item.phone}</option>)}{invoice && form.companyContactId !== "permanent" && !(options?.contacts || []).some((item) => item._id === form.companyContactId) && <option value={form.companyContactId}>Saved contact · {invoice.companyPhone}</option>}</select>{errors.companyContactId && <small role="alert">{errors.companyContactId}</small>}</label>
       {field("recipientDetails", "To: billing address / recipient details", { maxLength: 4000, placeholder: "Address, contact details or billing instructions" }, true)}
       {field("description", "Description / particulars *", { required: true, maxLength: 300 }, true)}
     </div>
-    {loadingOptions && <p className="invoice-info" role="status">Loading office addresses and GST numbers…</p>}
+    {loadingOptions && <p className="invoice-info" role="status">Loading office addresses, GST numbers and contact numbers…</p>}
     {optionsError && <p className="invoice-error" role="alert">{optionsError} <button type="button" onClick={() => window.dispatchEvent(new window.Event("journey-voucher-options-changed"))}>Retry loading selections</button></p>}
     {options && (!officeAddresses.length || !isJoyVacation && !gstRates.some((item) => item.gstNumber)) && <p className="invoice-info">{!officeAddresses.length ? "Add an office address in Address Add. " : ""}{!isJoyVacation && !gstRates.some((item) => item.gstNumber) ? "Add a valid GST number in Add GST." : ""}</p>}
     <div className="invoice-calculation">
@@ -133,5 +141,5 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     {attempted && !isJoyVacation && !form.gstId && !legacyBankSnapshot && <p className="invoice-error" role="alert">Select a saved GST number.</p>}
     {field("notes", "Invoice notes (one per line)", { maxLength: 6000 }, true)}
     <div className="invoice-actions"><button className="invoice-primary" type="submit" disabled={loadingOptions || !!optionsError}>{busy ? "Saving…" : invoice ? "Save invoice changes" : "Save invoice"}</button><button type="button" onClick={cancel}>Cancel</button></div></fieldset>
-  </form><aside className="invoice-draft"><div className="invoice-preview-caption"><strong>Live preview</strong><span>PDF and print use the saved invoice</span></div><InvoiceTemplate draft invoice={{ ...form, ...price, companyAddress: previewHeaderAddress, companyBankDetails: previewBank, invoiceNumber: form.invoiceNumber.trim(), totalAmount: price?.totalAmount || 0 }} /></aside></div>;
+  </form><aside className="invoice-draft"><div className="invoice-preview-caption"><strong>Live preview</strong><span>PDF and print use the saved invoice</span></div><InvoiceTemplate draft invoice={{ ...form, ...price, companyAddress: previewHeaderAddress, companyPhone: previewCompanyPhone, companyBankDetails: previewBank, invoiceNumber: form.invoiceNumber.trim(), totalAmount: price?.totalAmount || 0 }} /></aside></div>;
 }

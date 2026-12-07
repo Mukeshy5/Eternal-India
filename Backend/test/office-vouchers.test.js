@@ -20,7 +20,7 @@ test("office addresses, number-only GST and voucher meal plans use shared authen
   const system = createApp({ client, db, config, schedulerOptions: { intervalMs: 0 } }); await system.decorationsReady;
   const server = system.app.listen(0, "127.0.0.1"); await once(server, "listening");
   const origin = `http://127.0.0.1:${server.address().port}/api`;
-  let cookie = "", office, gst, hotel, voucher, base;
+  let cookie = "", office, gst, hotel, voucher, base, contact;
   const request = (path, { method = "GET", body, auth = cookie } = {}) => fetch(origin + path, { method, headers: { "Content-Type": "application/json", ...(auth ? { Cookie: auth } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   async function json(path, options) { const reply = await request(path, options), data = reply.status === 204 ? null : await reply.json(); assert.ok(reply.ok, `${path}: ${reply.status} ${JSON.stringify(data)}`); return data; }
   const reserve = async () => (await json("/admin/vouchers/invoice", { method: "POST", body: { requestId: randomUUID() } })).invoice;
@@ -34,6 +34,7 @@ test("office addresses, number-only GST and voucher meal plans use shared authen
       for (const panel of ["admin", "technical"]) for (const path of ["office-addresses", "gst", "vouchers/options"]) assert.equal((await request(`/${panel}/${path}`)).status, 401);
       cookie = cookieHeader(await request("/admin/login", { method: "POST", body: { email: config.adminEmail, password: config.adminPassword } }));
       hotel = (await json("/admin/hotels", { method: "POST", body: { name: "Office QA Hotel", address: "Hotel Road, Jaipur", phone: "+91 98765 43210", starRating: "4-Star (Upscale / Deluxe)" } })).hotel;
+      contact = (await json("/admin/contacts", { method: "POST", body: { label: "Voucher support", phone: "+91 98111 22222" } })).contact;
     });
     await t.test("office CRUD validates, prevents duplicates and stale edits, and is shared between panels", async () => {
       assert.equal((await request("/technical/office-addresses", { method: "POST", body: { name: "", address: "x" } })).status, 400);
@@ -73,7 +74,7 @@ test("office addresses, number-only GST and voucher meal plans use shared authen
       await json(`/technical/gst/${listed._id}`, { method: "DELETE", body: { version: 2 } });
     });
     await t.test("new vouchers require saved offices and CP/MAP/AP and reject stale configuration", async () => {
-      base = { guestName: "Office Voucher Guest", hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "MAP", voucherDate: "2026-11-14", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi airport", departureDate: "2026-12-03", departurePlace: "Jaipur station", requirement: "Two rooms and private transfers.", basePrice: "5000.25", status: "confirmed" };
+      base = { guestName: "Office Voucher Guest", hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, companyContactId: contact._id, mealPlan: "MAP", voucherDate: "2026-11-14", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi airport", departureDate: "2026-12-03", departurePlace: "Jaipur station", requirement: "Two rooms and private transfers.", basePrice: "5000.25", status: "confirmed" };
       const invoice = await reserve();
       for (const patch of [{ officeAddressId: "" }, { officeAddressId: new ObjectId().toString() }, { mealPlan: "" }, { mealPlan: "EP" }, { mealPlan: ["CP"] }]) assert.equal((await request("/admin/vouchers", { method: "POST", body: { ...base, ...patch, reservationId: invoice.reservationId } })).status, 400);
       const quote = await json("/technical/vouchers/quote", { method: "POST", body: base });
@@ -81,7 +82,7 @@ test("office addresses, number-only GST and voucher meal plans use shared authen
       office = (await json(`/technical/office-addresses/${office._id}`, { method: "PATCH", body: { ...office, address: "16 Garden Road, New Delhi, 110001" } })).address;
       assert.equal((await request("/admin/vouchers", { method: "POST", body: { ...base, reservationId: invoice.reservationId, expectedOfficeVersion: quote.officeAddressVersion } })).status, 409);
       voucher = (await json("/admin/vouchers", { method: "POST", body: { ...base, reservationId: invoice.reservationId, expectedOfficeVersion: office.version, expectedGstVersion: gst.version, officeAddress: { address: "Forged" }, pricing: { totalPaise: 1 } } })).voucher;
-      assert.equal(voucher.officeAddress.address, office.address); assert.equal(voucher.mealPlan, "MAP"); assert.equal(voucher.pricing.totalPaise, 500025);
+      assert.equal(voucher.officeAddress.address, office.address); assert.equal(voucher.mealPlan, "MAP"); assert.equal(voucher.pricing.totalPaise, 500025); assert.equal(voucher.companyContactId, contact._id); assert.equal(voucher.companyPhone, contact.phone);
       assert.equal((await json(`/technical/vouchers/${voucher._id}`)).voucher.officeAddress.address, office.address);
       assert.equal((await json(`/admin/vouchers?mealPlan=MAP&officeAddressId=${office._id}`)).total, 1);
       assert.equal((await json("/admin/vouchers?mealPlan=CP")).total, 0);

@@ -26,6 +26,7 @@ import { registerVoucherRoutes } from "./vouchers/routes.js";
 import { registerInvoiceRoutes } from "./invoices/routes.js";
 import { registerLetterRoutes } from "./letters/routes.js";
 import { registerOfficeRoutes } from "./offices/routes.js";
+import { registerContactRoutes } from "./contacts/routes.js";
 import { registerGstRoutes } from "./lib/gst.js";
 import { createEnquirySystem } from "./enquiries/index.js";
 import { registerEnquiryRoutes, registerWhatsAppWebhook } from "./enquiries/routes.js";
@@ -300,6 +301,7 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
   registerPromotions({ app, management, db, requireAdmin });
   registerGstRoutes({ management, db, requireAdmin, realtime: enquirySystem.realtime });
   registerOfficeRoutes({ management, db, requireAdmin, realtime: enquirySystem.realtime });
+  registerContactRoutes({ management, db, requireAdmin });
   registerStaffRoutes({ management, db, requireAdmin, config });
   registerStaffPortal({ app, management, db, requireAdmin, config, enquiries: enquirySystem.enquiries, activityLog, realtime: enquirySystem.realtime });
   registerLetterRoutes({ management, db, requireAdmin, config });

@@ -15,6 +15,7 @@ export const panelSections = {
   hotels: { label: "Add hotel", title: "Hotel Inventory", group: "Operations", icon: "pin" },
   gst: { label: "Add GST", title: "GST Management", group: "Operations", icon: "archive" },
   "office-addresses": { label: "Address Add", title: "Office Addresses", group: "Operations", icon: "pin" },
+  contacts: { label: "Add Contact", title: "Company Contact Numbers", group: "Operations", icon: "phone" },
   vouchers: { label: "Journey Voucher", title: "Journey Vouchers", group: "Operations", icon: "calendar" },
   "voucher-history": { label: "Journey Voucher History", title: "Journey Voucher History", group: "Operations", icon: "archive" },
   accounts: { label: "Panel accounts", title: "Panel Accounts", group: "Administration", icon: "people", adminOnly: true },

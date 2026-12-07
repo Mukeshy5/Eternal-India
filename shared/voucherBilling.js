@@ -1,3 +1,5 @@
+import { permanentCompanyPhone } from "./companyContacts.js";
+
 // Currency is calculated in integer paise in both the editor and the API.
 export function moneyToPaise(value) {
   // Eight whole digits keep aggregate totals safe even across all 90,000 invoices.
@@ -21,7 +23,7 @@ export const voucherCompany = {
   name: "ETERNAL INDIA",
   subtitle: "",
   address: "Block N2, Gurudwara Rd, Mohan Garden, Block F, N-89, Uttam Nagar, New Delhi, Delhi, 110059",
-  phone: "+91 11 41715155 / 9319140846",
+  phone: permanentCompanyPhone,
   website: "www.eternal-india.com",
   note: "N.B.: This Exchange Order is issued & valid Subject to Terms & Conditions given overleaf.",
 };
