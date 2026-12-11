@@ -46,11 +46,9 @@ export async function voucherPdf(voucher) {
     const officeHeaderHeight = doc.heightOfString(office.address, { width: width - 48, align: "center" });
     const headerContactHeight = doc.heightOfString(contact, { width, align: "center" });
     const phoneY = officeAddressY + officeHeaderHeight + 8, gstY = phoneY + headerContactHeight + 8, ruleY = gstY + 23, metaY = ruleY + 13, bodyTop = metaY + 62;
-    doc.fontSize(7);
-    const officeFooterHeight = doc.heightOfString(office.address, { width, align: "center" });
-    doc.fontSize(6);
+    doc.fontSize(5.5);
     const contactHeight = doc.heightOfString(contact, { width, align: "center" });
-    const footerHeight = officeFooterHeight + contactHeight + 24, footer = doc.page.height - footerHeight - 28, bodyBottom = footer - 20;
+    const footerHeight = contactHeight + 24, footer = doc.page.height - footerHeight - 28, bodyBottom = footer - 20;
     const line = (x1, y1, x2, y2, color = rule) => doc.moveTo(x1, y1).lineTo(x2, y2).lineWidth(.6).strokeColor(color).stroke();
     const text = (value, x, y, size, color, options = {}) => doc.font("Voucher").fontSize(size).fillColor(color).text(value || "—", x, y, options);
     const page = () => {
@@ -78,8 +76,7 @@ export async function voucherPdf(voucher) {
         if (index) line(x, metaY + 9, x, metaY + 37);
       });
       line(left, footer, right, footer, gold);
-      text(office.address, left, footer + 8, 6, muted, { width, align: "center", lineGap: 0 });
-      text(contact, left, footer + officeFooterHeight + 12, 6.5, muted, { width, align: "center", lineGap: 0 });
+      text(contact, left, footer + 8, 5.5, muted, { width, align: "center", lineGap: 0 });
       doc.page.margins.top = bodyTop; doc.page.margins.bottom = doc.page.height - bodyBottom;
       doc.font("Voucher").fontSize(10).fillColor(ink);
       doc.x = left; doc.y = bodyTop;

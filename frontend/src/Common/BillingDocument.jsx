@@ -33,6 +33,6 @@ export default function BillingDocument({ voucher: v }) {
     <section className="billing-requirement"><h4>Your requirement</h4><p>{v.requirement}</p></section>
     {notes.length > 0 && <section className="billing-requirement"><h4>Notes</h4><ol className="billing-note-points">{notes.map((note, index) => <li key={index}>{note}</li>)}</ol></section>}
     <div className="billing-signature"><img src={stamp} alt={`${logoLabel} stamp and signature`} /><span>Authorized Signatory</span></div><p className="billing-document-note">{company.note}</p>
-    <footer><p><b>Address:</b> {office.address}</p><p><b>Phone:</b> {phone} <span> | </span> <b>Website:</b> {website}</p></footer>
+    <footer><p><b>Phone:</b> {phone} <span> | </span> <b>Website:</b> {website}</p></footer>
   </article>;
 }

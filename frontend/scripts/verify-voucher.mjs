@@ -71,7 +71,7 @@ export async function verifyVoucher(server) {
     const { default: JourneyVoucher } = await server.ssrLoadModule("/src/Common/JourneyVoucher.jsx");
     await act(async () => root.render(createElement(JourneyVoucher)));
     await waitFor(() => container.textContent.includes("Invoice #10001"));
-    const css = readFileSync(new URL("../src/Common/JourneyBilling.css", import.meta.url), "utf8");
+    const css = `${readFileSync(new URL("../src/Common/JourneyBilling.css", import.meta.url), "utf8")}\n${readFileSync(new URL("../src/Common/BillingDocument.css", import.meta.url), "utf8")}`;
     for (const width of [1440, 768, 375]) {
       const sizeWindow = new Window({ settings: { disableCSSFileLoading: true } });
       try {
@@ -146,6 +146,15 @@ export async function verifyVoucher(server) {
     assert.ok(document.textContent.includes("https://www.joy-vacation.com"), "Joy Vacation website appears in the header and footer");
     assert.doesNotMatch(document.textContent, /ETERNAL INDIA|JOURNEY VOUCHER|Base price|Total amount|118\.12|GST \(/, "guest document omits headings and internal pricing");
     assert.ok(document.querySelector(".billing-document-brand").textContent.includes(gst.gstNumber), "GST number appears in the centered company header");
+    assert.doesNotMatch(document.querySelector(".billing-document footer").textContent, /Address:|Office Road/, "voucher footer omits the repeated address");
+    const documentStyleWindow = new Window({ settings: { disableCSSFileLoading: true } });
+    try {
+      documentStyleWindow.document.body.innerHTML = document.outerHTML;
+      const style = documentStyleWindow.document.createElement("style");
+      style.textContent = readFileSync(new URL("../src/Common/BillingDocument.css", import.meta.url), "utf8");
+      documentStyleWindow.document.head.append(style);
+      assert.equal(documentStyleWindow.getComputedStyle(documentStyleWindow.document.querySelector(".billing-document footer")).fontSize, "6px", "voucher footer contact details use a smaller font");
+    } finally { documentStyleWindow.close(); }
     for (const part of ["header", "footer"]) {
       for (const contact of contacts) assert.ok(document.querySelector(part).textContent.includes(contact.phone), `all selected contacts appear in the voucher ${part}`);
     }
