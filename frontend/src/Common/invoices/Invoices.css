@@ -99,7 +99,7 @@
 .invoice-bank dt { color: #718097; }
 .invoice-bank dd { margin: 0; font-variant-numeric: tabular-nums; }
 .invoice-notes { margin: 22px 0; }
-.invoice-notes ol { padding-left: 16px; color: #728097; font-size: 9px; margin: 0; }
+.invoice-notes ol { list-style: decimal; padding-left: 16px; color: #728097; font-size: 9px; margin: 0; }
 .invoice-notes li { margin: 4px 0; white-space: pre-wrap; }
 .invoice-signature { width: 240px; max-width: 100%; margin: 20px 0 22px auto; text-align: center; font-size: 10px; }
 .invoice-signature > div { height: 67px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #b89358; margin-bottom: 6px; }

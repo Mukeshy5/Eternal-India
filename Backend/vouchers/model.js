@@ -1,12 +1,26 @@
 export const voucherCollection = "journey_billing_vouchers";
-export async function ensureVoucherModels(db) {
+const readiness = new WeakMap();
+export function ensureVoucherModels(db) {
+  let ready = readiness.get(db);
+  if (!ready) {
+    ready = initializeVoucherModels(db).catch((error) => {
+      readiness.delete(db);
+      throw error;
+    });
+    readiness.set(db, ready);
+  }
+  return ready;
+}
+async function initializeVoucherModels(db) {
   const text = { bsonType: "string" };
   const schema = { bsonType: "object", required: ["invoiceNumber", "guestName", "hotelId", "gstId", "hotel", "gst", "pricing", "revision", "createdAt", "updatedAt"], properties: {
     invoiceNumber: { ...text, pattern: "^[0-9]{5}$" }, guestName: { ...text, maxLength: 160 }, hotelId: text, gstId: text,
     officeAddressId: { ...text, pattern: "^(|[a-fA-F0-9]{24})$" }, mealPlan: { enum: ["", "CP", "MAP", "AP"] },
-    companyContactId: { ...text, pattern: "^(permanent|[a-fA-F0-9]{24})$" }, companyPhone: { ...text, maxLength: 30 },
+    companyContactId: { ...text, pattern: "^(permanent|[a-fA-F0-9]{24})$" }, companyPhone: { ...text, maxLength: 100 },
+    companyContactIds: { bsonType: "array", maxItems: 3, items: { ...text, pattern: "^(permanent|[a-fA-F0-9]{24})$" } },
+    companyPhones: { bsonType: "array", maxItems: 3, items: { ...text, maxLength: 30 } },
     officeAddress: { bsonType: "object", required: ["name", "address", "phone"], properties: { name: { ...text, maxLength: 100 }, address: { ...text, maxLength: 600 }, phone: { ...text, maxLength: 100 } } },
-    pricingMode: { enum: ["amount_only", "legacy_tax"] }, hotel: { bsonType: "object" }, gst: { bsonType: "object", required: ["gstNumber"] }, pricing: { bsonType: "object" },
+    pricingMode: { enum: ["amount_only", "legacy_tax"] }, hotel: { bsonType: "object" }, gst: { bsonType: "object", required: ["gstNumber"] }, pricing: { bsonType: "object" }, notes: { ...text, maxLength: 6000 },
     revision: { bsonType: ["int", "long", "double"], minimum: 1 }, createdAt: { bsonType: "date" }, updatedAt: { bsonType: "date" },
   }, anyOf: [{ required: ["schemaVersion"], properties: { schemaVersion: { enum: [1] } } }, { required: ["schemaVersion", "officeAddressId", "officeAddress", "mealPlan"], properties: { schemaVersion: { enum: [2] }, officeAddressId: { ...text, pattern: "^[a-fA-F0-9]{24}$" }, mealPlan: { enum: ["CP", "MAP", "AP"] } } }] };
   const options = { validator: { $jsonSchema: schema }, validationLevel: "strict", validationAction: "error" };

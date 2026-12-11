@@ -26,22 +26,20 @@ export default function ContactManager({ apiBase, onUnauthorized, onBack }) {
   async function save(event) {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
-    const added = [];
     try {
-      for (let index = 0; index < form.phones.length; index++) {
-        const result = await api(`${apiBase}/contacts`, { method: "POST", body: JSON.stringify({ label: form.label, phone: form.phones[index] }) });
-        added.push(result.contact);
-      }
-      setContacts((previous) => sortContacts([...previous, ...added]));
-      setForm({ label: "", phones: [""] }); setNotice(`${added.length} contact number${added.length === 1 ? "" : "s"} added.`);
-      window.dispatchEvent(new Event("journey-voucher-options-changed"));
-    } catch (failure) {
+      const { contacts: added, duplicatePhones } = await api(`${apiBase}/contacts`, { method: "POST", body: JSON.stringify(form) });
       if (added.length) {
         setContacts((previous) => sortContacts([...previous, ...added]));
-        setForm((current) => ({ ...current, phones: current.phones.slice(added.length) }));
-        setNotice(`${added.length} number${added.length === 1 ? "" : "s"} saved. Review the remaining number${form.phones.length - added.length === 1 ? "" : "s"} and try again.`);
+        setNotice(`${added.length} contact number${added.length === 1 ? "" : "s"} added.`);
         window.dispatchEvent(new Event("journey-voucher-options-changed"));
       }
+      if (duplicatePhones.length) {
+        setForm((current) => ({ ...current, phones: duplicatePhones }));
+        setError(`Already saved: ${duplicatePhones.join(", ")}.`);
+      } else {
+        setForm({ label: "", phones: [""] });
+      }
+    } catch (failure) {
       setError(Object.values(failure.errors || {}).join(" ") || failure.message);
       if (failure.status === 401) onUnauthorized?.(failure.message);
     } finally { setBusy(false); }
@@ -60,11 +58,11 @@ export default function ContactManager({ apiBase, onUnauthorized, onBack }) {
     } finally { setBusy(false); }
   }
   return <div className="admin-tools">
-    <header className="admin-tools-heading"><div><span className="dashboard-section-label">ADMIN / OPERATIONS</span><h1>Company contact numbers</h1><p>Saved numbers are available to select on invoices and vouchers. Existing documents keep their selected number.</p></div><button className="dashboard-button" disabled={busy} onClick={onBack}>← Back to enquiries</button></header>
+    <header className="admin-tools-heading"><div><span className="dashboard-section-label">ADMIN / OPERATIONS</span><h1>Company contact numbers</h1><p>New invoices and vouchers preselect up to three recently added numbers.</p></div><button className="dashboard-button" disabled={busy} onClick={onBack}>← Back to enquiries</button></header>
     {error && <p className="admin-error" role="alert">{error}</p>}
     <form className="admin-tool-card admin-tool-form" onSubmit={save}>
       <h2>Add contact numbers</h2>{notice && <p className="admin-success" role="status">{notice}</p>}
-      <fieldset disabled={busy}><div className="admin-tool-grid">
+      <fieldset disabled={busy || loading}><div className="admin-tool-grid">
         <label className="admin-tool-field"><span>Contact label</span><input required maxLength={80} value={form.label} onChange={(event) => setForm((current) => ({ ...current, label: event.target.value }))} placeholder="For example, Delhi office" /></label>
       </div>{form.phones.map((phone, index) => <div className="admin-tool-grid" key={index}>
         <label className="admin-tool-field"><span>Company contact no. {index + 1}</span><input required type="tel" maxLength={30} value={phone} onChange={(event) => setForm((current) => ({ ...current, phones: current.phones.map((value, phoneIndex) => phoneIndex === index ? event.target.value : value) }))} placeholder="+91 98XXXXXXXX" /></label>

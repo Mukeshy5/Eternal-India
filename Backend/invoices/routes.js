@@ -20,7 +20,7 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
   }];
   const records = db.collection(invoiceCollection), requests = db.collection("invoice_requests");
   router.get("/invoices/options", ...guard, async (_req, res) => {
-    res.json({ contacts: await companyContactOptions(db) });
+    res.json(await companyContactOptions(db));
   });
   const actor = (req) => staffMode
     ? { id: req.staffAccount._id.toString(), name: req.employee.name, email: req.employee.email, employeeId: req.employee.employeeId, staffId: req.employee._id.toString(), role: "staff" }
@@ -133,13 +133,10 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
   });
   router.get("/invoices/:id", ...guard, async (req, res) => res.json({ invoice: publicInvoice(await get(req.params.id, req), req) }));
   router.post("/invoices", ...guard, async (req, res) => {
-    const fields = {
-      ...validateInvoice(req.body, { requireInvoiceNumber: true }),
-      ...await selectedInvoiceAddress(req.body),
-      ...await selectedBankDetails(req.body),
-      ...await selectedCompanyContact(db, req.body),
-    };
+    const validated = validateInvoice(req.body, { requireInvoiceNumber: true });
     if (typeof req.body.requestId !== "string" || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(req.body.requestId)) throw billingError("Supply a valid invoice request ID.");
+    const [address, bank, contact] = await Promise.all([selectedInvoiceAddress(req.body), selectedBankDetails(req.body), selectedCompanyContact(db, req.body)]);
+    const fields = { ...validated, ...address, ...bank, ...contact };
     const createdBy = actor(req), requestKey = `${createdBy.id}:${req.body.requestId}`, hash = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
     let reservation = await requests.findOne({ requestKey });
     if (!reservation) {
@@ -153,8 +150,8 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
         if (!reservation) throw duplicateInvoiceNumber();
       }
     }
-    if (reservation.hash !== hash) throw billingError("This save request already belongs to different invoice details. Reopen the form to create another invoice.", 409);
     if (reservation.deletedAt) throw billingError("This invoice was deleted. Start a new invoice to issue another number.", 410);
+    if (reservation.hash !== hash) throw billingError("This save request already belongs to different invoice details. Reopen the form to create another invoice.", 409);
     const now = new Date(), invoice = { _id: reservation._id, ...fields, paymentQrAsset: invoicePaymentQrAsset(fields.logoKey), createdBy, updatedBy: createdBy, ...(staffMode ? { authorizedStaffIds: [req.employee._id.toString()] } : {}), createdAt: reservation.createdAt, updatedAt: now, version: 1, requestKey };
     let created = true;
     try { await records.insertOne(invoice); }
@@ -169,13 +166,10 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
   router.put("/invoices/:id", ...guard, async (req, res) => {
     const previous = await get(req.params.id, req);
     if (staffMode && (previous.createdBy?.id !== req.staffAccount._id.toString() || previous.createdBy?.role !== "staff")) throw billingError("You can only edit invoices created by your Staff account.", 403);
-    const fields = {
-      ...validateInvoice(req.body),
-      ...await selectedInvoiceAddress(req.body, previous),
-      ...await selectedBankDetails(req.body, previous),
-      ...await selectedCompanyContact(db, req.body, previous),
-    };
+    const validated = validateInvoice(req.body);
     if (!Number.isInteger(req.body.version) || req.body.version !== previous.version) throw billingError("This invoice changed in another panel. Reload it before editing.", 409);
+    const [address, bank, contact] = await Promise.all([selectedInvoiceAddress(req.body, previous), selectedBankDetails(req.body, previous), selectedCompanyContact(db, req.body, previous)]);
+    const fields = { ...validated, ...address, ...bank, ...contact };
     const unsetPriceFields = fields.gstPercent === undefined ? { baseAmount: "", gstPercent: "", gstPaise: "" } : null;
     const update = {
       $set: { ...fields, paymentQrAsset: invoicePaymentQrAsset(fields.logoKey), updatedBy: actor(req), updatedAt: new Date() },
@@ -190,17 +184,28 @@ export function registerInvoiceRoutes({ router, db, requireAccount, realtime, st
   router.delete("/invoices/:id", ...guard, async (req, res) => {
     const previous = await get(req.params.id, req);
     if (staffMode && (previous.createdBy?.id !== req.staffAccount._id.toString() || previous.createdBy?.role !== "staff")) throw billingError("You can only delete invoices created by your Staff account.", 403);
-    if (!Number.isInteger(req.body?.version) || req.body.version !== previous.version) throw billingError("This invoice changed in another panel. Reload it before deleting.", 409);
+    const versionMatches = req.query.version === undefined
+      ? Number.isInteger(req.body?.version) && req.body.version === previous.version
+      : req.query.version === String(previous.version);
+    if (!versionMatches) throw billingError("This invoice changed in another panel. Reload it before deleting.", 409);
     // Block creation retries before removal. A stale delete releases only its own
     // claim; a concurrent successful delete keeps its permanent tombstone.
     const deletionToken = new ObjectId().toString();
-    const claim = await requests.updateOne({ requestKey: previous.requestKey, $or: [{ deletedAt: { $exists: false } }, { deletedAt: { $lt: new Date(Date.now() - 60000) } }] }, { $set: { deletedAt: new Date(), deletionToken } });
-    if (!claim.modifiedCount) throw billingError("This invoice is already being deleted. Refresh the list.", 409);
-    const deleted = await records.findOneAndDelete({ _id: previous._id, version: req.body.version });
+    const requestFilter = { _id: previous._id };
+    try {
+      await requests.updateOne({ ...requestFilter, $or: [{ deletedAt: { $exists: false } }, { deletedAt: { $lt: new Date(Date.now() - 60000) } }] }, {
+        $set: { deletedAt: new Date(), deletionToken },
+        $setOnInsert: { requestKey: previous.requestKey || `legacy:${previous._id}`, invoiceNumber: previous.invoiceNumber, createdAt: previous.createdAt },
+      }, { upsert: true });
+    } catch (error) {
+      if (error.code === 11000) throw billingError("This invoice is already being deleted. Refresh the list.", 409);
+      throw error;
+    }
+    const deleted = await records.findOneAndDelete({ _id: previous._id, version: previous.version });
     if (!deleted) {
       // An expired claim can be recovered after a process restart. Keep the
       // tombstone if another claimant has already removed the record.
-      if (await records.findOne({ _id: previous._id }, { projection: { _id: 1 } })) await requests.updateOne({ requestKey: previous.requestKey, deletionToken }, { $unset: { deletedAt: "", deletionToken: "" } });
+      if (await records.findOne({ _id: previous._id }, { projection: { _id: 1 } })) await requests.updateOne({ ...requestFilter, deletionToken }, { $unset: { deletedAt: "", deletionToken: "" } });
       throw billingError("This invoice changed. Reload it before deleting.", 409);
     }
     await realtime?.invoicesChanged("deleted", previous._id);

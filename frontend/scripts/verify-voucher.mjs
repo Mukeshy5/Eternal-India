@@ -15,8 +15,14 @@ export async function verifyVoucher(server) {
   const hotel = { _id: "000000000000000000000012", name: "Heritage Stay", address: "12 Heritage Road, Jaipur", amount: 5000.25 };
   const gst = { _id: "000000000000000000000013", gstNumber: "07ABCDE1234F1Z5", version: 1 };
   const office = { _id: "000000000000000000000017", name: "Delhi office", address: "12 Office Road, New Delhi 110001", phone: "+91 11 41715155", version: 1 };
+  const contacts = [
+    { _id: "permanent", label: "Permanent company number", phone: "+91 11 41715155" },
+    { _id: "000000000000000000000018", label: "Billing team one", phone: "+91 98765 43221" },
+    { _id: "000000000000000000000019", label: "Billing team two", phone: "+91 98765 43222" },
+  ];
   const rateOnly = { _id: "000000000000000000000014", name: "Rate without GSTIN", rate: 5 };
   let gstRates = [gst, rateOnly];
+  let defaultCompanyContactIds = ["permanent"];
   let vouchers = [], creates = 0, updates = 0, prints = 0;
   const calls = [], downloads = [];
   let holdOptions = false;
@@ -28,13 +34,13 @@ export async function verifyVoucher(server) {
     calls.push({ url, options });
     const body = options.body ? JSON.parse(options.body) : {};
     if (url === "/api/admin/vouchers/options") {
-      const response = Response.json({ hotels: [hotel], gstRates, officeAddresses: [office], usedHotels: [], usedGst: [], usedOffices: [] });
+      const response = Response.json({ hotels: [hotel], gstRates, officeAddresses: [office], contacts, defaultCompanyContactIds, usedHotels: [], usedGst: [], usedOffices: [] });
       return holdOptions ? new Promise((resolve) => heldOptions.push(() => resolve(response))) : response;
     }
     if (url === "/api/admin/vouchers/invoice") return Response.json({ invoice: { reservationId: "000000000000000000000022", invoiceNumber: "10001" } });
     if (url === "/api/admin/vouchers/quote") return Response.json({ pricing: calculateVoucherPrice(body.basePrice, 0), gst, hotel, officeAddress: office });
     if (url === "/api/admin/vouchers" && options.method === "POST") {
-      creates++; const voucher = { ...body, _id: "000000000000000000000022", invoiceNumber: "10001", hotel, gst, officeAddress: office, pricing: calculateVoucherPrice(body.basePrice, 0), revision: 1 };
+      creates++; const companyPhones = body.companyContactIds.map((id) => contacts.find((contact) => contact._id === id)?.phone).filter(Boolean); const voucher = { ...body, companyPhones, companyPhone: companyPhones.join(" / "), _id: "000000000000000000000022", invoiceNumber: "10001", hotel, gst, officeAddress: office, pricing: calculateVoucherPrice(body.basePrice, 0), revision: 1 };
       vouchers.push(voucher); return Response.json({ voucher }, { status: 201 });
     }
     if (url.startsWith("/api/admin/vouchers?")) {
@@ -82,7 +88,15 @@ export async function verifyVoucher(server) {
     const gstOption = (id) => container.querySelector(`[name="gstId"] option[value="${id}"]`);
     assert.ok(gstOption(rateOnly._id)?.disabled, "rate-only records remain visible with a missing GSTIN explanation");
     assert.match(gstOption(rateOnly._id).textContent, /GST number not configured/);
-    await act(async () => { input("hotelId", hotel._id); input("gstId", gst._id); input("officeAddressId", office._id); input("mealPlan", "MAP"); input("logoKey", "joy_vacation"); });
+    await act(async () => { input("hotelId", hotel._id); input("gstId", gst._id); input("officeAddressId", office._id); input("mealPlan", "MAP"); input("logoKey", "joy_vacation"); input("basePrice", "5000.25"); });
+    assert.equal(container.querySelectorAll('[name^="companyContactIds."]').length, 3, "vouchers allow three company contact number selections");
+    await act(async () => {
+      defaultCompanyContactIds = contacts.map((contact) => contact._id);
+      testWindow.dispatchEvent(new testWindow.Event("journey-voucher-options-changed"));
+      input("notes", "Confirm pickup.\n\nCarry photo ID.");
+    });
+    await waitFor(() => container.querySelector('[name="companyContactIds.2"]').value === contacts[2]._id);
+    assert.equal(container.querySelector('[name="companyContactIds.1"]').value, contacts[1]._id);
     await waitFor(() => container.textContent.includes("Price verified"));
     assert.equal(container.querySelector('[name="basePrice"]').value, "5000.25");
     assert.ok(container.querySelector(".billing-logo-preview img").src.includes("Joy"), "Joy Vacation logo changes the live voucher preview");
@@ -125,20 +139,27 @@ export async function verifyVoucher(server) {
     await act(async () => container.querySelector(".billing-editor").dispatchEvent(new testWindow.Event("submit", { bubbles: true, cancelable: true })));
     await waitFor(() => container.querySelector(".billing-document"));
     assert.equal(creates, 1);
+    assert.deepEqual(vouchers[0].companyContactIds, ["permanent", contacts[1]._id, contacts[2]._id]);
     assert.equal(vouchers[0].logoKey, "joy_vacation");
     const document = container.querySelector(".billing-document");
     assert.ok(document.querySelector(".billing-signature img").src.includes("Joy%20Vacation%20Stamp"), "Joy Vacation selection uses its matching stamp");
     assert.ok(document.textContent.includes("https://www.joy-vacation.com"), "Joy Vacation website appears in the header and footer");
     assert.doesNotMatch(document.textContent, /ETERNAL INDIA|JOURNEY VOUCHER|Base price|Total amount|118\.12|GST \(/, "guest document omits headings and internal pricing");
     assert.ok(document.querySelector(".billing-document-brand").textContent.includes(gst.gstNumber), "GST number appears in the centered company header");
+    for (const part of ["header", "footer"]) {
+      for (const contact of contacts) assert.ok(document.querySelector(part).textContent.includes(contact.phone), `all selected contacts appear in the voucher ${part}`);
+    }
+    assert.deepEqual([...document.querySelectorAll("ol.billing-note-points li")].map((item) => item.textContent), ["Confirm pickup.", "Carry photo ID."]);
     assert.equal(document.querySelector(".billing-document-hotel h2").textContent, hotel.name);
     assert.ok(document.querySelector(".billing-document-brand").textContent.includes(office.address));
     assert.ok(document.textContent.includes("MAP - Breakfast + Dinner"));
     assert.ok(document.querySelector(".billing-document-watermark[aria-hidden='true']"));
     assert.ok(document.textContent.includes("Authorized Signatory"));
     assert.equal(container.querySelectorAll(".billing-table tbody tr").length, 1);
+    defaultCompanyContactIds = ["permanent", contacts[2]._id];
     await act(async () => button("Edit").click());
     await waitFor(() => container.querySelector('[aria-label="Edit journey voucher"]'));
+    assert.equal(container.querySelector('[name="companyContactIds.1"]').value, contacts[1]._id);
     await act(async () => { input("guestName", "Edited Guest"); input("basePrice", "200"); });
     await waitFor(() => !button("Save voucher changes").disabled && !container.querySelector(".billing-editor fieldset").disabled);
     container.querySelector('[name="basePrice"]').step = "any";

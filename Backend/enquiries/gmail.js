@@ -26,7 +26,7 @@ export async function parseGmailMessage(value, mailbox) {
   return { source: "GMAIL", externalMessageId: value.id, mailbox, name, email: sender.address.toLowerCase(), phone: "", subject, message, receivedAt: new Date(timestamp), threadId: value.threadId || null, internetMessageId: parsed.messageId || null, attachments: (parsed.attachments || []).map((item) => ({ name: (item.filename || "Attachment").slice(0, 255), contentType: (item.contentType || "application/octet-stream").slice(0, 200), size: item.size })), originalPayload: JSON.stringify({ from: parsed.from?.text, subject, messageId: parsed.messageId }) };
 }
 
-export function createGmailIntegration({ db, config, enquiries, providerFactory }) {
+export function createGmailIntegration({ db, config, enquiries, storageControl, providerFactory }) {
   const settings = config.enquiries?.gmail || {}, credentials = db.collection("integration_credentials"), states = db.collection("enquiry_oauth_states");
   const vault = tokenVault(config.enquiries?.tokenSecret || config.sessionSecret);
   const configured = () => !!(settings.clientId && settings.clientSecret && settings.redirectUri && settings.email);
@@ -99,7 +99,10 @@ export function createGmailIntegration({ db, config, enquiries, providerFactory 
         let raw;
         try { raw = await api.get(`messages/${encodeURIComponent(id)}`, { format: "raw" }); } catch (error) { if (error.providerStatus === 404) return; throw error; }
         if (!raw.labelIds?.includes("INBOX") || raw.labelIds.includes("SENT") || raw.labelIds.includes("DRAFT")) return;
-        const result = await enquiries.create(await parseGmailMessage(raw, settings.email)); if (result.created) imported++;
+        const fields = await parseGmailMessage(raw, settings.email);
+        const write = () => enquiries.create(fields);
+        const result = await (storageControl ? storageControl.withWrite(write) : write());
+        if (result.created) imported++;
       }
       if (!state.historyId && !state.initialHistoryId) await checkpoint({ initialHistoryId: profile.historyId, initialPageToken: null });
       for (let page = 0; page < 10; page++) {

@@ -8,7 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { createGzip, createGunzip } from "node:zlib";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
-import { BSON } from "mongodb";
+import { BSON, ObjectId } from "mongodb";
 import { catalog, businessCollections, CAPACITY, DAY, fail, ejson, bytesOf, sectionFor, buildFilter, storageStatus, publicRecord } from "./catalog.js";
 import { createMongoBackupStore } from "./backup-store.js";
 import { databaseFileTotals, measureDatabaseFiles, storageInventory } from "./storage-inventory.js";
@@ -221,25 +221,40 @@ export function createDataControl({ db, config = {}, clock = () => new Date() })
     for await (const doc of db.collection(section.collection).find(buildFilter(key, input)).sort({ _id: 1 }).batchSize(100)) yield doc;
   }
   function backupPath(id) { if (!/^[a-f0-9-]{36}$/.test(id)) throw fail(400, "Invalid backup ID."); return resolve(backupRoot, `${id}.ndjson.gz`); }
-  async function createBackup({ actor, key, input = {}, reason = "manual", check = async () => {} } = {}) {
+  async function createBackup({ actor, key, input = {}, recordId, recordVersion, reason = "manual", check = async () => {} } = {}) {
     if (!mongoBackups && config.production && (!config.dataControl?.backupDirectory || !isAbsolute(config.dataControl.backupDirectory))) throw fail(503, "Configure DATA_CONTROL_BACKUP_DIR as an absolute persistent-disk path before creating production backups.");
     const id = randomUUID(), path = backupPath(id), temporary = `${path}.partial`, createdAt = clock();
     const dependencies = { enquiries: ["enquiry_history"], notifications: [], payments: ["payment_webhook_events"], vouchers: ["hotels", "gst_rates", "office_addresses", "billing_counters", "journey_invoice_reservations"], attendance: ["staff", "staff_settings"], invoices: ["billing_counters", "invoice_requests"] };
-    const collections = key ? [...new Set([sectionFor(key).collection, ...dependencies[key]])] : businessCollections;
+    const targetId = recordId ? new ObjectId(recordId) : null;
+    const targetCollection = targetId ? sectionFor(key).collection : null;
+    const recordFilters = targetId ? {
+      enquiries: { enquiry_history: { enquiryId: targetId }, enquiry_events: { enquiryId: targetId.toHexString() } },
+      invoices: { invoice_requests: { _id: targetId } },
+      vouchers: { journey_invoice_reservations: { _id: targetId }, billing_counters: { _id: "journey_invoice" } },
+    }[key] : null;
+    const targetRecord = targetId ? await db.collection(targetCollection).findOne({ _id: targetId }, { promoteValues: false }) : null;
+    if (targetId && !targetRecord) return null;
+    const versionField = key === "vouchers" ? "revision" : "version";
+    if (targetRecord && recordVersion !== undefined && recordVersion !== String(targetRecord[versionField])) {
+      throw fail(409, "This record changed. Refresh and review it before deleting.");
+    }
+    const collections = targetId ? [targetCollection, ...Object.keys(recordFilters)] : key ? [...new Set([sectionFor(key).collection, ...dependencies[key]])] : businessCollections;
     const entry = { _id: id, status: "running", storage: backupStorage, reason, section: key || "all", createdAt, actor: String(actor?._id || actor || "scheduler"), records: 0, files: 0 };
+    await check();
     await backups.insertOne(entry); await audit(actor, "backup.started", { backupId: id, reason });
     let records = 0, files = 0, logicalBytes = 0, compressed = 0;
     async function* lines({ uploadFiles, tempFiles }) {
       yield `${ejson({ type: "header", format: "eternal-india-backup", version: 1, id, createdAt, collections, scope: key || "all", database: db.databaseName })}\n`;
       for (const name of collections) {
-        let filter = key && name === sectionFor(key).collection ? buildFilter(key, input) : {};
-        if (key === "enquiries" && name === "enquiry_history") { const ids = await db.collection("enquiries").find(buildFilter(key, input), { projection: { _id: 1 } }).toArray(); filter = { enquiryId: { $in: ids.map(doc => doc._id) } }; }
-        for await (const doc of db.collection(name).find(filter, { promoteValues: false }).batchSize(100)) {
+        let filter = recordFilters?.[name] ?? (key && name === sectionFor(key).collection ? buildFilter(key, input) : {});
+        if (!targetId && key === "enquiries" && name === "enquiry_history") { const ids = await db.collection("enquiries").find(buildFilter(key, input), { projection: { _id: 1 } }).toArray(); filter = { enquiryId: { $in: ids.map(doc => doc._id) } }; }
+        const documents = name === targetCollection ? [targetRecord] : db.collection(name).find(filter, { promoteValues: false }).batchSize(100);
+        for await (const doc of documents) {
           await check(); records++; logicalBytes += bytesOf(doc);
           yield `${ejson({ type: "record", collection: name, document: doc })}\n`;
         }
       }
-      for (const [kind, list] of [["upload", uploadFiles], ["temporary", tempFiles]]) for (const file of list) {
+      for (const [kind, list] of targetId ? [] : [["upload", uploadFiles], ["temporary", tempFiles]]) for (const file of list) {
         await check(); const sha = createHash("sha256"); let bytes = 0;
         yield `${ejson({ type: "file-start", kind, name: file.name })}\n`;
         for await (const chunk of createReadStream(file.path, { highWaterMark: 256 * 1024 })) { sha.update(chunk); bytes += chunk.length; yield `${ejson({ type: "file-chunk", data: chunk.toString("base64") })}\n`; }
@@ -257,7 +272,7 @@ export function createDataControl({ db, config = {}, clock = () => new Date() })
         checksum.update(chunk);
         callback(null, chunk);
       } });
-      await pipeline(Readable.from(lines(usage)), createGzip({ level: 9 }), quota, createWriteStream(temporary, { flags: "wx", mode: 0o600 }));
+      await pipeline(Readable.from(lines(usage)), createGzip({ level: targetId ? 3 : 9 }), quota, createWriteStream(temporary, { flags: "wx", mode: 0o600 }));
       await check(); await rename(temporary, path);
       const sha256 = checksum.digest("hex");
       if (mongoBackups) { await backupStore.save(id, path, sha256); await check(); await unlink(path); }

@@ -13,11 +13,9 @@ import { staffActor } from "../staff-portal/auth.js";
 import { companyContactOptions, selectedCompanyContact } from "../contacts/routes.js";
 
 export function registerVoucherRoutes({ management, db, requireAdmin, config, realtime, staffMode = false }) {
-  let readiness;
   const guard = [requireAdmin, async (req, _res, next) => {
     if (staffMode ? !req.staffAccount : !adminPanelAccess(req.admin, config) && !technicalAccess(req.admin, config).technical) throw billingError("Your role cannot manage billing.", 403);
-    readiness ??= ensureVoucherModels(db).catch((error) => { readiness = undefined; throw error; });
-    await readiness; next();
+    await ensureVoucherModels(db); next();
   }];
   const records = () => db.collection(voucherCollection);
   const actor = (req) => staffMode ? staffActor(req.employee._id) : req.admin._id.toString();
@@ -54,7 +52,7 @@ export function registerVoucherRoutes({ management, db, requireAdmin, config, re
     return { hotel, gst, officeAddress, pricing, pricingMode: rate ? "legacy_tax" : "amount_only", gstVersion, officeAddressVersion };
   }
   management.get("/vouchers/options", ...guard, async (req, res) => {
-    const [hotels, gstRates, usedHotels, usedGst, officeAddresses, usedOffices, contacts] = await Promise.all([
+    const [hotels, gstRates, usedHotels, usedGst, officeAddresses, usedOffices, contactOptions] = await Promise.all([
       db.collection("hotels").find({}, { projection: { name: 1, address: 1, phone: 1, starRating: 1 } }).sort({ name: 1 }).limit(500).toArray(),
       db.collection("gst_rates").find({}, { projection: { name: 1, gstNumber: 1, version: 1 } }).sort({ gstNumber: 1, _id: 1 }).toArray(),
       records().aggregate([{ $match: scope(req) }, { $group: { _id: "$hotelId", name: { $first: "$hotel.name" } } }, { $limit: 500 }]).toArray(),
@@ -63,7 +61,7 @@ export function registerVoucherRoutes({ management, db, requireAdmin, config, re
       records().aggregate([{ $match: { ...scope(req), officeAddressId: { $type: "string", $ne: "" } } }, { $group: { _id: "$officeAddressId", name: { $first: "$officeAddress.name" }, address: { $first: "$officeAddress.address" } } }]).toArray(),
       companyContactOptions(db),
     ]);
-    res.json({ hotels, gstRates: gstRates.map(publicGstRecord), usedHotels, usedGst, officeAddresses, usedOffices, contacts });
+    res.json({ hotels, gstRates: gstRates.map(publicGstRecord), usedHotels, usedGst, officeAddresses, usedOffices, ...contactOptions });
   });
   management.post("/vouchers/invoice", ...guard, rateLimit({ windowMs: 60000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false, message: { message: "Please wait before reserving another invoice." } }), async (req, res) => {
     if (typeof req.body?.requestId !== "string" || !/^[a-f\d-]{36}$/i.test(req.body.requestId)) throw billingError("Supply a valid invoice request ID.");
@@ -109,10 +107,13 @@ export function registerVoucherRoutes({ management, db, requireAdmin, config, re
   management.post("/vouchers", ...guard, async (req, res) => {
     const fields = validateVoucher(req.body);
     if (!validObjectId(req.body.reservationId)) throw billingError("Reserve an invoice number before saving.");
-    const reservation = await db.collection("journey_invoice_reservations").findOne({ _id: new ObjectId(req.body.reservationId), ownerId: actor(req) });
+    const id = new ObjectId(req.body.reservationId);
+    const [reservation, existing] = await Promise.all([
+      db.collection("journey_invoice_reservations").findOne({ _id: id, ownerId: actor(req) }),
+      records().findOne({ _id: id }),
+    ]);
     if (!reservation) throw billingError("This invoice reservation does not belong to your account.", 403);
     const hash = createHash("sha256").update(JSON.stringify({ ...fields, basePrice: String(req.body.basePrice) })).digest("hex");
-    const existing = await records().findOne({ _id: reservation._id });
     if (existing) {
       if (existing.createHash !== hash) throw billingError("This invoice already exists. Open it in History to edit it.", 409);
       return res.json({ voucher: publicVoucher(existing, req) });

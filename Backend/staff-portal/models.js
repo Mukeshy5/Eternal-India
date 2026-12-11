@@ -11,6 +11,7 @@ export async function ensureStaffPortalModels(db) {
     db.collection("staff_tokens").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection("staff_tokens").createIndex({ accountId: 1 }),
     db.collection("staff_notifications").createIndex({ staffId: 1, createdAt: -1 }),
+    db.collection("staff_notifications").createIndex({ enquiryId: 1 }),
     db.collection("panel_activity_history").createIndex({ "actor.type": 1, "actor.staffId": 1, createdAt: -1 }),
     db.collection("enquiries").createIndex({ "assignedTo.id": 1, updatedAt: -1 }),
     db.collection("journey_billing_vouchers").createIndex({ createdBy: 1, updatedAt: -1 }),

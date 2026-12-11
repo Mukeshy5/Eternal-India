@@ -301,7 +301,7 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
   registerPromotions({ app, management, db, requireAdmin });
   registerGstRoutes({ management, db, requireAdmin, realtime: enquirySystem.realtime });
   registerOfficeRoutes({ management, db, requireAdmin, realtime: enquirySystem.realtime });
-  registerContactRoutes({ management, db, requireAdmin });
+  registerContactRoutes({ management, db, requireAdmin, realtime: enquirySystem.realtime });
   registerStaffRoutes({ management, db, requireAdmin, config });
   registerStaffPortal({ app, management, db, requireAdmin, config, enquiries: enquirySystem.enquiries, activityLog, realtime: enquirySystem.realtime });
   registerLetterRoutes({ management, db, requireAdmin, config });

@@ -10,6 +10,10 @@ export function validateVoucher(body, previous) {
     fields[key] = typeof body?.[key] === "string" ? body[key].trim() : "";
     if (!fields[key] || fields[key].length > max) errors[key] = `Enter ${key} (up to ${max} characters).`;
   }
+  if (body?.notes !== undefined) {
+    if (typeof body.notes !== "string" || body.notes.length > 6000) errors.notes = "Enter up to 6,000 characters of notes.";
+    else if (previous || body.notes.trim()) fields.notes = body.notes.trim();
+  }
   for (const key of ["voucherDate", "checkInDate", "checkOutDate", "arrivalDate", "departureDate"]) {
     fields[key] = body?.[key];
     if (!validDate(fields[key])) errors[key] = "Enter a valid date between 1900 and 2199.";

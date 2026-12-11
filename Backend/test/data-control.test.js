@@ -46,16 +46,17 @@ test("production data control refuses to start without an absolute persistent ba
   }
 });
 
-test("bounded company-contact writes skip full storage inventory admission", async () => {
+test("bounded company-contact writes and read-only voucher quotes skip storage admission", async () => {
   let reservations = 0;
   const app = express();
   app.use("/api", storageWriteGuard({ reserveWrite: async () => { reservations++; return "write:test"; } }));
-  app.post("/api/admin/contacts", (_req, res) => res.sendStatus(201));
+  const paths = ["/api/admin/contacts", "/api/admin/vouchers/quote", "/api/technical/vouchers/quote", "/api/staff/vouchers/quote"];
+  app.post(paths, (_req, res) => res.sendStatus(204));
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   try {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/contacts`, { method: "POST" });
-    assert.equal(response.status, 201);
+    const responses = await Promise.all(paths.map((path) => fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: "POST" })));
+    assert.deepEqual(responses.map((response) => response.status), [204, 204, 204, 204]);
     assert.equal(reservations, 0);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

@@ -9,6 +9,7 @@ export default function RequestQuote() {
   const [params] = useSearchParams();
   const [prepared, setPrepared] = useState(null);
   const [language, setLanguage] = useState("en");
+  const [selectedTravellers, setSelectedTravellers] = useState("2");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
@@ -25,6 +26,8 @@ export default function RequestQuote() {
     const data = new FormData(event.currentTarget);
     const channel = event.nativeEvent.submitter?.value || "submit";
     const fields = Object.fromEntries(data);
+    fields.travellers = fields.travellers === "more" ? fields.travellersCount : fields.travellers;
+    delete fields.travellersCount;
     submissionId.current ||= crypto.randomUUID();
     const controller = new AbortController();
     pending.current = controller;
@@ -48,6 +51,7 @@ export default function RequestQuote() {
       const saved = await saving;
       if (controller.signal.aborted) return;
       formRef.current?.reset();
+      setSelectedTravellers("2");
       submissionId.current = null;
       setPrepared({ channel, url, reference: saved.reference });
       voice.play(language);
@@ -60,7 +64,8 @@ export default function RequestQuote() {
       if (!controller.signal.aborted) setSubmitting(false);
     }
   }
-  function changed() {
+  function changed(event) {
+    if (event.target.name === "travellers") setSelectedTravellers(event.target.value);
     setPrepared(null);
     setError("");
     setFieldErrors({});
@@ -152,20 +157,40 @@ export default function RequestQuote() {
             />
             {fieldErrors.phone && <small className="field-error">{fieldErrors.phone}</small>}
           </label>
-          <label>
-            Number of travellers <span aria-hidden="true">*</span>
-            <input
-              type="number"
-              name="travellers"
-              aria-invalid={Boolean(fieldErrors.travellers)}
-              min="1"
-              max="100"
-              step="1"
-              defaultValue="2"
-              required
-            />
-            {fieldErrors.travellers && <small className="field-error">{fieldErrors.travellers}</small>}
-          </label>
+          <fieldset className="traveller-field" aria-invalid={Boolean(fieldErrors.travellers)} aria-describedby={fieldErrors.travellers ? "travellers-error" : undefined}>
+            <legend>Number of travellers <span aria-hidden="true">*</span></legend>
+            <div className="traveller-options">
+              {["1", "2", "3", "more"].map((value) => (
+                <div className="traveller-option" key={value}>
+                  <input
+                    id={`travellers-${value}`}
+                    type="radio"
+                    name="travellers"
+                    value={value}
+                    checked={selectedTravellers === value}
+                    onChange={() => setSelectedTravellers(value)}
+                    required
+                  />
+                  <label htmlFor={`travellers-${value}`}>{value === "more" ? "4+" : value}</label>
+                </div>
+              ))}
+            </div>
+            {selectedTravellers === "more" && (
+              <label className="traveller-custom-count">
+                Enter group size
+                <input
+                  type="number"
+                  name="travellersCount"
+                  min="4"
+                  max="100"
+                  step="1"
+                  defaultValue="4"
+                  required
+                />
+              </label>
+            )}
+            {fieldErrors.travellers && <small className="field-error" id="travellers-error">{fieldErrors.travellers}</small>}
+          </fieldset>
           <label className="form-wide">
             Where would you like to go? <span aria-hidden="true">*</span>
             <input

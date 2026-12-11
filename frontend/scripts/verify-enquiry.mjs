@@ -52,14 +52,31 @@ export async function verifyEnquiryInteractions(server) {
     const form = container.querySelector("form");
     const submit = container.querySelector(".enquiry-submit");
     const send = (button = submit) => form.dispatchEvent(new testWindow.SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: button }));
+    const setFields = async (values) => {
+      for (const [name, value] of Object.entries(values)) {
+        if (name === "travellers") {
+          const option = Number(value) > 3 ? "more" : value;
+          const radio = form.querySelector(`[name="travellers"][value="${option}"]`);
+          await act(async () => {
+            radio.click();
+          });
+          if (option === "more") form.elements.namedItem("travellersCount").value = value;
+        } else {
+          form.elements.namedItem(name).value = value;
+        }
+      }
+    };
+    assert.deepEqual([...form.querySelectorAll('[name="travellers"][type="radio"]')].map((option) => option.value), ["1", "2", "3", "more"]);
+    assert.equal(form.querySelector('[name="travellers"][value="2"]').checked, true, "two travellers are selected by default");
     await act(async () => send());
     assert.equal(requests.length, 0, "invalid form is not submitted");
     const beforeSuccess = plays.length;
-    for (const [name, value] of Object.entries({ name: "Test Guest", email: "guest@example.com", destination: "Jaipur", travellers: "2" })) form.elements.namedItem(name).value = value;
+    await setFields({ name: "Test Guest", email: "guest@example.com", destination: "Jaipur", travellers: "2" });
     const language = form.elements.namedItem("voiceLanguage");
     await act(async () => { language.value = "hi"; language.dispatchEvent(new testWindow.Event("change", { bubbles: true })); });
     await act(async () => send());
     assert.equal(requests.length, 1);
+    assert.equal(requests[0].travellers, "2", "selected traveller count is submitted");
     assert.equal(requests[0].voiceLanguage, "hi");
     assert.equal(plays.length, beforeSuccess, "failed save does not play a success recording");
     assert.ok(container.querySelector('[role="alert"]').textContent.includes("Database unavailable"));
@@ -79,10 +96,11 @@ export async function verifyEnquiryInteractions(server) {
 
     mode = "success";
     // A successful submission resets required fields for the next enquiry.
-    for (const [name, value] of Object.entries({ name: "Next Guest", email: "next@example.com", destination: "Kerala", travellers: "2" })) form.elements.namedItem(name).value = value;
+    await setFields({ name: "Next Guest", email: "next@example.com", destination: "Kerala", travellers: "3" });
     await act(async () => { language.value = "en"; language.dispatchEvent(new testWindow.Event("change", { bubbles: true })); });
     await act(async () => send());
     assert.equal(requests.at(-1).voiceLanguage, "en");
+    assert.equal(requests.at(-1).travellers, "3", "three-traveller option is submitted");
     assert.notEqual(requests.at(-1).submissionId, requests[0].submissionId, "editing starts a new submission");
     assert.ok(plays.at(-1).includes("english successfully submited.mp3"));
     assert.ok(decodeURIComponent(container.querySelector("audio").src).includes("english successfully submited.mp3"), "render keeps the active English audio source");
@@ -90,7 +108,7 @@ export async function verifyEnquiryInteractions(server) {
 
     const emailButton = form.querySelector('[value="email"]');
     const fields = { name: "Anu & Family", email: "anu+trip@example.com", phone: "+91 9876543210", destination: "Nepal & Bhutan", travellers: "4", date: "2027-12-15", message: "Temples & mountains\nVegetarian food, please." };
-    for (const [name, value] of Object.entries(fields)) form.elements.namedItem(name).value = value;
+    await setFields(fields);
     await act(async () => form.elements.namedItem("name").dispatchEvent(new testWindow.Event("input", { bubbles: true })));
     mode = "pending";
     const requestCount = requests.length;
@@ -103,6 +121,7 @@ export async function verifyEnquiryInteractions(server) {
     const body = mailto.searchParams.get("body");
     for (const value of Object.values(fields)) assert.ok(body.includes(value), `email includes ${value}`);
     assert.equal(requests.at(-1).contactChannel, "email");
+    assert.equal(requests.at(-1).travellers, "4", "custom group size is submitted as the traveller count");
     const emailKey = requests.at(-1).submissionId;
     await act(async () => send(emailButton));
     assert.equal(requests.length, requestCount + 1, "double email click saves only once");

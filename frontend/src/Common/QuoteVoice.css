@@ -9,3 +9,14 @@
 .form-grid [aria-invalid="true"] { border-color: #a62c60; }
 .form-grid .field-error { color: #8d2049; font-size: .75rem; }
 .form-actions .enquiry-submit { width: 100%; font-size: .875rem; }
+.traveller-field { min-width: 0; margin: 0; padding: 0; border: 0; }
+.traveller-field legend { font-size: 11px; font-weight: 600; line-height: 1.6; }
+.traveller-field legend span { color: var(--pink); }
+.traveller-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.traveller-option { position: relative; }
+.traveller-option input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; opacity: 0; }
+.traveller-option label { display: grid; place-items: center; min-height: 45px; margin: 0; border: 1px solid #d5d6c8; border-radius: 3px; background: #fcfaf7; cursor: pointer; font-size: .875rem; }
+.traveller-option input:checked + label { border-color: var(--pink); background: #f6e9ee; color: var(--pink); }
+.traveller-option input:focus-visible + label { outline: 3px solid var(--pink); outline-offset: 2px; }
+.traveller-custom-count { display: block; margin-top: 12px; font-size: 11px; font-weight: 600; }
+.traveller-custom-count input { display: block; width: 100%; min-height: 45px; margin-top: 8px; padding: 12px 13px; border: 1px solid #d5d6c8; border-radius: 3px; background: #fcfaf7; color: var(--ink); font: inherit; }

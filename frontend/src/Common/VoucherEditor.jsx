@@ -2,16 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { usePanelNavigationGuard } from "./panel/PanelNavigationContext";
 import { calculateVoucherPrice, mealPlans, voucherLogoOptions, voucherOffice, voucherStatuses } from "../../../shared/voucherBilling.js";
+import { companyContactSlots } from "../../../shared/companyContacts.js";
 import { money, todayInIndia, vouchersChanged } from "./voucherClient";
+import CompanyContactFields from "./CompanyContactFields";
 import eternalIndiaLogo from "../assets/logo.webp";
 import joyVacationLogo from "../assets/bill logo/Joy Vacation logo.png";
-const blankForm = () => ({ guestName: "", hotelId: "", gstId: "", officeAddressId: "", companyContactId: "permanent", mealPlan: "", voucherDate: todayInIndia(), requirement: "", checkInDate: "", checkOutDate: "", arrivalDate: "", arrivalPlace: "", departureDate: "", departurePlace: "", basePrice: "", status: "confirmed", logoKey: "eternal_india" });
-const formFrom = (v) => Object.fromEntries(Object.keys(blankForm()).map((key) => [key, key === "basePrice" ? (v.pricing.basePaise / 100).toFixed(2) : key === "logoKey" ? (v.logoKey || "eternal_india") : key === "companyContactId" ? (v.companyContactId || "permanent") : v[key] ?? ""]));
+const blankForm = () => ({ guestName: "", hotelId: "", gstId: "", officeAddressId: "", companyContactIds: null, mealPlan: "", voucherDate: todayInIndia(), requirement: "", notes: "", checkInDate: "", checkOutDate: "", arrivalDate: "", arrivalPlace: "", departureDate: "", departurePlace: "", basePrice: "", status: "confirmed", logoKey: "eternal_india" });
+const formFrom = (v) => Object.fromEntries(Object.keys(blankForm()).map((key) => [key, key === "basePrice" ? (v.pricing.basePaise / 100).toFixed(2) : key === "logoKey" ? (v.logoKey || "eternal_india") : key === "companyContactIds" ? companyContactSlots(v.companyContactIds, v.companyContactId) : v[key] ?? ""]));
 export default function VoucherEditor({ apiBase, voucher, onSaved, onCancel, onUnauthorized }) {
   const [form, setForm] = useState(() => voucher ? formFrom(voucher) : blankForm()), [options, setOptions] = useState(null), [invoice, setInvoice] = useState(null);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(""), [errors, setErrors] = useState({}), [quoteError, setQuoteError] = useState(""), [checking, setChecking] = useState(false), [quote, setQuote] = useState(null), [retry, setRetry] = useState(0);
   const initial = useRef(JSON.stringify(form)), saveLock = useRef(false), requestId = useRef(crypto.randomUUID()), saveController = useRef(null);
   const reloadOptions = useRef(null);
+  const companyContactIds = form.companyContactIds ?? companyContactSlots(options?.defaultCompanyContactIds);
   const dirty = JSON.stringify(form) !== initial.current;
   usePanelNavigationGuard(dirty, busy, "Discard unsaved voucher changes?");
   useEffect(() => () => saveController.current?.abort(), []);
@@ -53,14 +56,24 @@ export default function VoucherEditor({ apiBase, voucher, onSaved, onCancel, onU
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [apiBase, quoteKey, retry, voucher, onUnauthorized]);
   function update(key, value) { setForm((current) => ({ ...current, [key]: value })); setErrors((current) => ({ ...current, [key]: "" })); }
+  function updateCompanyContact(index, value) {
+    setForm((current) => {
+      const selected = [...(current.companyContactIds ?? companyContactIds)];
+      selected[index] = value;
+      return { ...current, companyContactIds: selected };
+    });
+    setErrors((current) => ({ ...current, companyContactIds: "", companyContactId: "" }));
+  }
   async function save(event) {
     event.preventDefault();
     if (saveLock.current || !event.currentTarget.reportValidity() || !quote || quote.key !== quoteKey || (!voucher && !invoice)) return;
     saveLock.current = true; setBusy(true); setError(""); setErrors({});
+    const savedForm = { ...form, companyContactIds };
+    if (!form.companyContactIds) setForm(savedForm);
     const controller = new AbortController(); saveController.current = controller;
     try {
-      const data = await api(`${apiBase}/vouchers${voucher ? `/${voucher._id}` : ""}`, { method: voucher ? "PATCH" : "POST", body: JSON.stringify({ ...form, expectedGstRate: taxRate, expectedGstVersion: gst.version ?? null, expectedOfficeVersion: office.version ?? null, ...(voucher ? { revision: voucher.revision } : { reservationId: invoice.reservationId }) }), signal: controller.signal });
-      if (!controller.signal.aborted) { initial.current = JSON.stringify(form); vouchersChanged(); onSaved(data.voucher); }
+      const data = await api(`${apiBase}/vouchers${voucher ? `/${voucher._id}` : ""}`, { method: voucher ? "PATCH" : "POST", body: JSON.stringify({ ...savedForm, companyContactId: companyContactIds[0], expectedGstRate: taxRate, expectedGstVersion: gst.version ?? null, expectedOfficeVersion: office.version ?? null, ...(voucher ? { revision: voucher.revision } : { reservationId: invoice.reservationId }) }), signal: controller.signal });
+      if (!controller.signal.aborted) { initial.current = JSON.stringify(savedForm); vouchersChanged(); onSaved(data.voucher); }
     } catch (failure) { if (!controller.signal.aborted) { setError(failure.message); setErrors(failure.errors || {}); if (failure.status === 401) onUnauthorized?.(); } }
     finally { saveLock.current = false; if (!controller.signal.aborted) setBusy(false); }
   }
@@ -81,10 +94,19 @@ export default function VoucherEditor({ apiBase, voucher, onSaved, onCancel, onU
         <label className="billing-field"><span>Document logo <i>*</i></span><select name="logoKey" required value={form.logoKey} aria-invalid={Boolean(errors.logoKey)} onChange={(event) => update("logoKey", event.target.value)}>{voucherLogoOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>{errors.logoKey && <small>{errors.logoKey}</small>}<span className="billing-logo-preview" aria-label={`Live logo preview: ${selectedLogoLabel}`}><img src={selectedLogo} alt={`${selectedLogoLabel} logo preview`} /><small>Live preview</small></span></label>
         <label className="billing-field"><span>Select hotel <i>*</i></span><select name="hotelId" required value={form.hotelId} aria-invalid={Boolean(errors.hotelId)} onChange={(event) => setForm((current) => ({ ...current, hotelId: event.target.value, basePrice: "" }))}><option value="">Select saved hotel</option>{hotels.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}{voucher && !hotels.some((item) => item._id === voucher.hotelId) && <option value={voucher.hotelId}>{voucher.hotel.name} (saved snapshot)</option>}</select>{errors.hotelId && <small>{errors.hotelId}</small>}</label>
         <label className="billing-field"><span>Select GST number <i>*</i></span><select name="gstId" required value={form.gstId} aria-invalid={Boolean(errors.gstId)} onFocus={() => { void reloadOptions.current?.(); }} onChange={(event) => update("gstId", event.target.value)}><option value="">Select company GST number</option>{gstRates.map((item) => <option key={item._id} value={item._id} disabled={!item.gstNumber}>{item.gstNumber || "GST number not configured — update in Add GST"}</option>)}{voucher && !gstRates.some((item) => item._id === voucher.gstId) && <option value={voucher.gstId}>{voucher.gst.gstNumber} (saved snapshot)</option>}</select>{errors.gstId && <small>{errors.gstId}</small>}</label>
-        <label className="billing-field"><span>Company contact number <i>*</i></span><select name="companyContactId" required value={form.companyContactId} aria-invalid={Boolean(errors.companyContactId)} onFocus={() => { void reloadOptions.current?.(); }} onChange={(event) => update("companyContactId", event.target.value)}>{(options?.contacts || []).map((item) => <option key={item._id} value={item._id}>{item.label} · {item.phone}</option>)}{voucher && form.companyContactId !== "permanent" && !(options?.contacts || []).some((item) => item._id === form.companyContactId) && <option value={form.companyContactId}>Saved contact · {voucher.companyPhone}</option>}</select>{errors.companyContactId && <small>{errors.companyContactId}</small>}</label>
+        <CompanyContactFields
+          className="billing-field"
+          companyContactIds={companyContactIds}
+          contacts={options?.contacts || []}
+          savedPhones={voucher?.companyPhones || [voucher?.companyPhone]}
+          error={errors.companyContactIds || errors.companyContactId}
+          onFocus={() => { void reloadOptions.current?.(); }}
+          onChange={updateCompanyContact}
+        />
         <label className="billing-field billing-wide"><span>Select Office Address <i>*</i></span><select name="officeAddressId" required={!voucher || !!voucher.officeAddressId} value={form.officeAddressId} aria-invalid={!!errors.officeAddressId} onFocus={() => { void reloadOptions.current?.(); }} onChange={(event) => update("officeAddressId", event.target.value)}><option value="">{voucher && !voucher.officeAddressId ? "Original company address (existing voucher)" : "Select saved office address"}</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{voucher?.officeAddressId && !officeAddresses.some((item) => item._id === voucher.officeAddressId) && <option value={voucher.officeAddressId}>{voucherOffice(voucher).address} (saved snapshot)</option>}</select>{errors.officeAddressId && <small>{errors.officeAddressId}</small>}</label>
         {office && <p className="billing-info billing-wide" aria-label="Selected office address">{office.address}</p>}
         <label className="billing-field billing-wide"><span>Your requirement <i>*</i></span><textarea name="requirement" required rows={6} maxLength={6000} placeholder="Describe the guest’s complete accommodation, travel and service requirements…" value={form.requirement} aria-invalid={Boolean(errors.requirement)} onChange={(event) => update("requirement", event.target.value)} />{errors.requirement && <small>{errors.requirement}</small>}</label>
+        <label className="billing-field billing-wide"><span>Voucher notes (one per line)</span><textarea name="notes" rows={3} maxLength={6000} value={form.notes} aria-invalid={Boolean(errors.notes)} onChange={(event) => update("notes", event.target.value)} />{errors.notes && <small role="alert">{errors.notes}</small>}</label>
       </div>{hotel && <p className="billing-info"><b>{hotel.name}</b> · {hotel.address}{hotel.phone && <><br />Contact: {hotel.phone}</>}{hotel.starRating && <><br />{hotel.starRating}</>}</p>}</section>
       <section className="billing-form-section"><h3><span>02</span> Stay & travel</h3><div className="billing-form-grid">
         {field("Check-in date", "checkInDate", "date", { min: "1900-01-01", max: form.checkOutDate || "2199-12-31" })}{field("Check-out date", "checkOutDate", "date", { min: form.checkInDate || "1900-01-01", max: "2199-12-31" })}

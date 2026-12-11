@@ -37,13 +37,23 @@ test("journey billing persists CRUD, unique invoices, pricing, filters and docum
   const request = (path, { method = "GET", body, auth = cookie } = {}) => fetch(`${base}${path}`, { method, headers: { "Content-Type": "application/json", ...(auth ? { Cookie: auth } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const json = async (path, options) => { const reply = await request(path, options); const body = reply.status === 204 ? null : await reply.json(); assert.ok(reply.ok, `${reply.status}: ${JSON.stringify(body)}`); return body; };
   const reserve = async (requestId = randomUUID(), auth = cookie, prefix = "/admin") => (await json(`${prefix}/vouchers/invoice`, { method: "POST", body: { requestId }, auth })).invoice;
-  let hotel, gst, office, body, saved;
+  let hotel, gst, office, body, saved, companyContacts;
   try {
     cookie = cookieHeader(await request("/admin/login", { method: "POST", body: { email: config.adminEmail, password: config.adminPassword } }));
     hotel = (await json("/admin/hotels", { method: "POST", body: { name: "Billing test stay", address: "12 Test Road, Jaipur", phone: "+91 98765 43210", starRating: "4-Star (Upscale / Deluxe)" } })).hotel;
     gst = (await json("/admin/gst", { method: "POST", body: { gstNumber: "07ABCDE1234F1Z5" } })).gstRate;
     office = (await json("/technical/office-addresses", { method: "POST", body: { name: "Delhi office", address: "12 Office Road, New Delhi 110001", phone: "+91 11 41715155" } })).address;
+    const phones = ["+91 98765 43221", "+91 98765 43222", "+91 98765 43223"];
+    companyContacts = (await json("/admin/contacts", { method: "POST", body: { label: "Billing team", phones } })).contacts;
+    assert.deepEqual(companyContacts.map((contact) => contact.phone), phones);
+    const { defaultCompanyContactIds } = await json("/admin/vouchers/options");
+    assert.deepEqual(new Set(defaultCompanyContactIds), new Set(companyContacts.map((contact) => contact._id)));
+    const repeatedContacts = await json("/admin/contacts", { method: "POST", body: { label: "Billing team", phones } });
+    assert.deepEqual(repeatedContacts, { contacts: [], duplicatePhones: phones });
     body = { hotelId: hotel._id, gstId: gst._id, officeAddressId: office._id, mealPlan: "MAP", guestName: "Test Guest", voucherDate: "2026-11-13", requirement: "Two rooms and airport transfer.\nVegetarian meals.", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", arrivalDate: "2026-12-01", arrivalPlace: "Delhi airport", departureDate: "2026-12-03", departurePlace: "Jaipur station", basePrice: "5000.25", status: "confirmed", logoKey: "joy_vacation" };
+    body.notes = "Confirm pickup before check-in.\nCarry photo ID.";
+    body.companyContactIds = companyContacts.map((contact) => contact._id);
+    body.companyContactId = body.companyContactIds[0];
     await t.test("existing GST numbers saved as names appear in management and voucher options and support pricing", async () => {
       const legacy = await db.collection("gst_rates").insertOne({ name: "29abcde1234f1z5", rate: 12 });
       try {
@@ -82,11 +92,15 @@ test("journey billing persists CRUD, unique invoices, pricing, filters and docum
       assert.equal(await db.collection(voucherCollection).countDocuments({ _id: new ObjectId(saved._id) }), 1);
       assert.equal(saved.createHash, undefined); assert.equal(saved.gst.gstNumber, gst.gstNumber);
       assert.equal((await json(`/admin/vouchers/${saved._id}/print-data`)).voucher.guestName, body.guestName);
+      assert.deepEqual(saved.companyContactIds, companyContacts.map((contact) => contact._id));
+      assert.deepEqual(saved.companyPhones, companyContacts.map((contact) => contact.phone));
+      assert.equal(saved.companyPhone, companyContacts.map((contact) => contact.phone).join(" / "));
+      assert.equal(saved.notes, body.notes);
       const options = await json("/admin/vouchers/options"); assert.equal(options.hotels[0]._id, hotel._id); assert.equal(options.gstRates[0].gstNumber, gst.gstNumber);
     });
     await t.test("invalid amounts, dates, references and stale tax configurations fail", async () => {
       const invoice = await reserve();
-      for (const patch of [{ basePrice: true }, { basePrice: "1.001" }, { basePrice: "-1" }, { checkOutDate: "2026-11-01" }, { arrivalDate: "2026-02-30" }, { departureDate: "2026-11-01" }, { guestName: " " }, { requirement: "" }, { hotelId: new ObjectId().toString() }, { gstId: new ObjectId().toString() }, { status: "paid" }]) assert.equal((await request("/admin/vouchers", { method: "POST", body: { ...body, reservationId: invoice.reservationId, ...patch } })).status, 400, JSON.stringify(patch));
+      for (const patch of [{ basePrice: true }, { basePrice: "1.001" }, { basePrice: "-1" }, { checkOutDate: "2026-11-01" }, { arrivalDate: "2026-02-30" }, { departureDate: "2026-11-01" }, { guestName: " " }, { requirement: "" }, { hotelId: new ObjectId().toString() }, { gstId: new ObjectId().toString() }, { status: "paid" }, { companyContactIds: [...body.companyContactIds, "permanent"] }, { companyContactIds: [body.companyContactIds[0], body.companyContactIds[0]] }]) assert.equal((await request("/admin/vouchers", { method: "POST", body: { ...body, reservationId: invoice.reservationId, ...patch } })).status, 400, JSON.stringify(patch));
       assert.equal((await request("/admin/vouchers", { method: "POST", body: { ...body, expectedGstRate: 5, reservationId: invoice.reservationId } })).status, 409);
       assert.equal((await request("/admin/gst", { method: "POST", body: { name: "invalid", rate: 18, gstNumber: "bad" } })).status, 400);
       for (const q of ["from=2026-12-01&to=2026-01-01", "hotelId=bad", "status=bad", "page=-1", "search[$ne]=x"]) assert.equal((await request(`/admin/vouchers?${q}`)).status, 400, q);
@@ -131,9 +145,18 @@ test("journey billing persists CRUD, unique invoices, pricing, filters and docum
     await t.test("deleted referenced records retain snapshots; deletion removes records and never recycles invoices", async () => {
       await request(`/admin/hotels/${hotel._id}`, { method: "DELETE" }); await request(`/admin/gst/${gst._id}`, { method: "DELETE", body: { version: gst.version } });
       await json(`/technical/office-addresses/${office._id}`, { method: "DELETE", body: { version: office.version } });
+      const removedContactPath = `/admin/contacts/${companyContacts[1]._id}`;
+      await json(removedContactPath, { method: "DELETE" });
+      await json(removedContactPath, { method: "DELETE" });
+      assert.ok(!(await json("/admin/contacts")).contacts.some((item) => item._id === companyContacts[1]._id));
       const updated = await json(`/admin/vouchers/${saved._id}`, { method: "PATCH", body: { ...body, guestName: "Still editable", revision: saved.revision, expectedGstRate: 0 } });
       assert.equal(updated.voucher.hotel.name, "Updated hotel");
-      assert.equal((await request(`/admin/vouchers/${saved._id}?revision=${updated.voucher.revision}`, { method: "DELETE" })).status, 204);
+      assert.deepEqual(updated.voucher.companyPhones, saved.companyPhones);
+      const deletion = await request(`/admin/vouchers/${saved._id}?revision=${updated.voucher.revision}`, { method: "DELETE" });
+      assert.equal(deletion.status, 204);
+      const contents = [];
+      await system.dataControl.readBackup(deletion.headers.get("X-Data-Control-Backup"), (name, doc) => contents.push([name, doc._id.toString()]));
+      assert.deepEqual(contents, [[voucherCollection, saved._id], ["journey_invoice_reservations", saved._id], ["billing_counters", "journey_invoice"]]);
       assert.equal(await db.collection(voucherCollection).countDocuments({ _id: new ObjectId(saved._id) }), 0);
       assert.equal((await request(`/admin/vouchers/${saved._id}`)).status, 404);
       const reservation = await db.collection("journey_invoice_reservations").findOne({ _id: new ObjectId(saved._id) }); assert.ok(reservation.deletedAt);

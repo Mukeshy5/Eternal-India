@@ -36,6 +36,7 @@ export async function api(path, options = {}) {
       });
     } catch (error) {
       if (options.signal?.aborted) throw error;
+      if (error.name === "TimeoutError") throw new ApiError("The request timed out. Refresh and check the result before retrying.", 0);
       throw new ApiError("We couldn't connect. Please check your connection and try again.", 0);
     }
     if (response.status === 204) return null;
@@ -55,4 +56,8 @@ export async function api(path, options = {}) {
     return data;
   }
   throw lastError;
+}
+
+export function deleteBusinessRecord(path, signal) {
+  return api(path, { method: "DELETE", signal, timeoutMs: 60000, maxRetries: 0 });
 }

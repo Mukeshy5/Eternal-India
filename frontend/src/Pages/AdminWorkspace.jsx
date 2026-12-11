@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { api } from "../Common/api";
+import { api, deleteBusinessRecord } from "../Common/api";
 import PanelAuth from "../Common/PanelAuth";
 import AccountManager from "../Common/AccountManager";
 import VoucherHistory from "../Common/VoucherHistory";
@@ -44,7 +44,7 @@ function Workspace({ technical }) {
   const [busy, setBusy] = useState(false), [updating, setUpdating] = useState(""), [error, setError] = useState(""), [success, setSuccess] = useState("");
   const [response, setResponse] = useState(null), [loading, setLoading] = useState(false), [lastUpdated, setLastUpdated] = useState(null);
   const [searchInput, setSearchInput] = useState(""), [refresh, setRefresh] = useState(0), [selectedId, setSelectedId] = useState("");
-  const actionLock = useRef(false), actionController = useRef(null), alive = useRef(true);
+  const actionLock = useRef(false), actionController = useRef(null), enquiryListRequest = useRef(null), alive = useRef(true);
   const authNotice = useRef("");
   const authReturn = useRef("");
   const params = new URLSearchParams(location.search);
@@ -104,6 +104,7 @@ function Workspace({ technical }) {
   useEffect(() => {
     if (!admin || section !== "enquiries") return;
     const controller = new AbortController(); setLoading(true);
+    enquiryListRequest.current = controller;
     api(queryKey, { signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       setResponse({ key: queryKey, data: { ...result, stats: { ...emptyData.stats, ...result.stats } } }); setLastUpdated(new Date());
@@ -158,9 +159,12 @@ function Workspace({ technical }) {
   function permanentlyDeleteEnquiry(id) {
     const entry = data.enquiries.find((item) => item._id === id) || detail;
     if (actionLock.current || !window.confirm(`Permanently delete the enquiry${entry ? ` from ${entry.name} (${entry.reference})` : ""} and its message? This cannot be undone.`)) return;
-    void perform((signal) => api(`${basePath}/enquiries/${id}/permanent`, { method: "DELETE", signal }), () => {
+    void perform((signal) => deleteBusinessRecord(`${basePath}/enquiries/${id}/permanent`, signal), () => {
+      enquiryListRequest.current?.abort();
       setSelectedId(""); setDetail(null); setSuccess("Enquiry deleted successfully.");
-      setResponse((current) => current ? { ...current, data: { ...current.data, enquiries: current.data.enquiries.filter((item) => item._id !== id), total: Math.max(0, current.data.total - 1) } } : current);
+      setResponse((current) => current?.data.enquiries.some((item) => item._id === id)
+        ? { ...current, data: { ...current.data, enquiries: current.data.enquiries.filter((item) => item._id !== id), total: Math.max(0, current.data.total - 1) } }
+        : current);
       setRefresh((value) => value + 1);
     }, id);
   }

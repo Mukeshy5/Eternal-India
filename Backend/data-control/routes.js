@@ -57,27 +57,47 @@ export function registerDataControl({ app, control, db, config, activityLog }) {
 export function storageWriteGuard(control, { config } = {}) {
   return async (req, res, next) => {
     const boundedContactWrite = /^\/(?:admin|technical)\/contacts(?:\/|$)/.test(req.path);
-    if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method) || boundedContactWrite || /^\/(?:technical\/data-control|(?:admin|technical|staff|auth)\/(?:login|logout|me|password|forgot-password|reset-password|socket-ticket)|enquiries)\b/.test(req.path)) return next();
+    const voucherQuote = req.method === "POST" && /^\/(?:admin|technical|staff)\/vouchers\/quote\/?$/i.test(req.path);
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method) || boundedContactWrite || voucherQuote || /^\/(?:technical\/data-control|(?:admin|technical|staff|auth)\/(?:login|logout|me|password|forgot-password|reset-password|socket-ticket)|enquiries)\b/.test(req.path)) return next();
     try {
       const businessDelete = req.method === "DELETE" && /^\/(?:(?:admin|technical)\/)?(?:enquiries|invoices|vouchers|staff(?:-attendance|-calendar)?|hotels|gst|office-addresses|letters|festival-decorations|festivals|festival-schedules|decoration-history|promotions|offer-images)(?:\/|$)/.test(req.path);
       if (businessDelete && config) {
-        const panel = req.path.startsWith("/technical/") ? "technical" : req.path.startsWith("/admin/") ? "admin" : "either";
+        const path = req.path;
+        const panel = path.startsWith("/technical/") ? "technical" : path.startsWith("/admin/") ? "admin" : "either";
         const access = await authenticatePanel({ db: control.db, config, token: req.cookies?.["eternal_india.auth"], panel });
         if (!access.admin) return next(); // The existing route returns its normal authentication error.
+        const [, prefix, resource, recordId, permanent] = /^\/(?:(admin|technical)\/)?(enquiries|invoices|vouchers)\/([a-f\d]{24})(\/permanent)?\/?$/.exec(path) || [];
+        const scope = resource && (prefix || resource === "invoices") && (!permanent || resource === "enquiries")
+          ? { key: resource, recordId, recordVersion: resource === "invoices" ? req.query.version : resource === "vouchers" ? req.query.revision : undefined }
+          : null;
         const controller = new AbortController();
         const cancel = () => { if (!res.writableFinished) controller.abort(); };
         res.once("close", cancel);
+        if (res.destroyed) cancel();
+        const deadline = scope ? AbortSignal.timeout(30000) : null;
+        const signal = deadline ? AbortSignal.any([controller.signal, deadline]) : controller.signal;
         try {
-            await control.withQueuedLock(async check => {
-              const backup = await control.createBackup({ actor: access.admin, reason: "before-manual-delete", check });
-              await check();
-              res.set("X-Data-Control-Backup", backup._id);
-              await control.audit(access.admin, "manual-delete.started", { path: req.path, backupId: backup._id });
-              await check();
-              await new Promise(resolve => { res.once("finish", resolve); res.once("close", resolve); next(); });
-              await control.audit(access.admin, "manual-delete.finished", { path: req.path, backupId: backup._id, status: res.statusCode });
-            }, { signal: controller.signal });
-        } catch (error) { if (!controller.signal.aborted) throw error; }
+          const run = async (check) => {
+            const backup = await control.createBackup({ actor: access.admin, reason: "before-manual-delete", check, ...scope });
+            await check();
+            if (!backup) {
+              if (resource === "enquiries" && !permanent) throw fail(404, "Enquiry not found.");
+              return res.sendStatus(204);
+            }
+            res.set("X-Data-Control-Backup", backup._id);
+            await control.audit(access.admin, "manual-delete.started", { path, backupId: backup._id });
+            await check();
+            await new Promise(resolve => { res.once("finish", resolve); res.once("close", resolve); next(); });
+            await control.audit(access.admin, "manual-delete.finished", { path, backupId: backup._id, status: res.statusCode });
+          };
+          if (scope) await control.withLock(run, { waitMs: 15000, signal });
+          else await control.withQueuedLock(run, { signal });
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          if (error.details?.code === "STORAGE_BUSY" && scope) throw fail(409, "Storage is busy. Your record is still saved. Try deleting again shortly.");
+          if (deadline?.aborted && !res.headersSent) throw fail(503, "The delete backup took too long. Your record is still saved. Try again shortly.");
+          throw error;
+        }
         finally { res.off("close", cancel); }
         return;
       }

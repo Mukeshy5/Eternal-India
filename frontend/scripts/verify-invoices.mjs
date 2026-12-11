@@ -55,9 +55,22 @@ try {
   const addressReply = await globalThis.fetch("/api/admin/office-addresses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address: "Invoice UI Office, New Delhi" }) }); assert.equal(addressReply.status, 201); const address = (await addressReply.json()).address;
   const branchReply = await globalThis.fetch("/api/admin/office-addresses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address: "Invoice Bank Branch, Dwarka" }) }); assert.equal(branchReply.status, 201); const branch = (await branchReply.json()).address;
   const gstReply = await globalThis.fetch("/api/admin/gst", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gstNumber: "07ABCDE1234F1Z5" }) }); assert.equal(gstReply.status, 201); const gst = (await gstReply.json()).gstRate;
+  const companyContacts = await Promise.all([
+    ["Invoice billing one", "+91 98765 43221"],
+    ["Invoice billing two", "+91 98765 43222"],
+  ].map(async ([label, phone]) => {
+    const reply = await globalThis.fetch("/api/admin/contacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label, phone }) });
+    assert.equal(reply.status, 201);
+    return (await reply.json()).contact;
+  }));
   await act(async () => window.dispatchEvent(new window.Event("journey-voucher-options-changed")));
   const select = (name, value) => { const element = container.querySelector(`[name="${name}"]`); assert.ok(element, name); element.value = value; element.dispatchEvent(new win.Event("change", { bubbles: true })); };
   await waitFor(() => container.querySelector('[name="headerAddressId"] option[value="' + address._id + '"]') && container.querySelector('[name="branchAddressId"] option[value="' + branch._id + '"]') && container.querySelector('[name="gstId"] option[value="' + gst._id + '"]'), "invoice header address, bank address and GST options");
+  const selectedContacts = () => [...container.querySelectorAll('[name^="companyContactIds."]')].map((select) => select.value);
+  await waitFor(() => companyContacts.every((contact) => selectedContacts().includes(contact._id)), "newly added contacts preselected on the open invoice");
+  const selectedContactIds = selectedContacts();
+  assert.equal(selectedContactIds.length, 3, "invoices allow three company contact number selections");
+  assert.equal(selectedContactIds[0], "permanent");
   await act(async () => { input("invoiceNumber", "EI/UI/015"); input("clientName", "Invoice UI Client"); input("agentName", "Invoice UI Agent"); input("totalPerson", "4"); input("baseAmount", "15000"); container.querySelector(".invoice-gst-toggle input").click(); input("gstPercent", "18"); select("headerAddressId", address._id); select("branchAddressId", branch._id); select("logoKey", "joy_vacation"); select("gstId", gst._id); input("recipientDetails", "Accounts\nNew Delhi"); });
   assert.ok(container.querySelector("output").textContent.includes("17,700.00"), "optional GST is added to the entered base amount");
   assert.ok(!container.textContent.includes("Invoice type"), "the invoice type control is removed");
@@ -69,6 +82,10 @@ try {
   assert.ok(container.querySelector('[name="branchAddressId"]'), "Joy Vacation keeps the required branch address selector");
   assert.equal(container.querySelector('[name="gstId"]').required, false, "Joy Vacation displays an optional GST selector");
   const documentText = container.querySelector(".invoice-document").textContent;
+  for (const part of ["header", "footer"]) {
+    const text = container.querySelector(`.invoice-document ${part}`).textContent;
+    for (const contact of companyContacts) assert.ok(text.includes(contact.phone), `all selected contacts appear in the invoice ${part}`);
+  }
   assert.ok(documentText.includes("JOY VACATION PRIVATE LIMITED")); assert.ok(documentText.includes("HDFC"));
   assert.ok(documentText.includes("50200070451334")); assert.ok(documentText.includes("HDFC0003756"));
   assert.ok(container.querySelector(".invoice-qr img").src.includes("Joyvacation%20QR.jpeg"));
@@ -76,7 +93,7 @@ try {
   assert.equal(container.querySelector(".invoice-letterhead .invoice-company-address").textContent, "Invoice UI Office, New Delhi");
   assert.equal(container.querySelector(".invoice-letterhead strong").textContent, "EI/UI/015");
   await submit(); await waitFor(() => container.querySelector(".invoice-detail") && !container.querySelector(".invoice-detail button").disabled, "invoice saved through UI");
-  let saved = await db.collection("billing_invoices").findOne(); assert.equal(saved.totalAmount, 17700); assert.equal(saved.baseAmount, 15000); assert.equal(saved.gstPercent, 18); assert.equal(saved.gstPaise, 270000); assert.equal(saved.totalPerson, 4); assert.equal(saved.companyAddress, "Invoice UI Office, New Delhi"); assert.equal(saved.companyBankDetails.accountName, "JOY VACATION PRIVATE LIMITED"); assert.equal(saved.companyBankDetails.bankName, "HDFC"); assert.equal(saved.companyBankDetails.branch, "Invoice Bank Branch, Dwarka"); assert.equal(saved.companyBankDetails.accountNumber, "50200070451334"); assert.equal(saved.companyBankDetails.ifsc, "HDFC0003756"); assert.equal(saved.companyBankDetails.gstin, "07ABCDE1234F1Z5"); assert.equal(saved.paymentQrAsset, "Joyvacation QR"); assert.equal(saved.gstId, gst._id); assert.equal(saved.agentName, "Invoice UI Agent"); assert.equal(saved.recipientDetails, "Accounts\nNew Delhi"); assert.equal(saved.logoKey, "joy_vacation");
+  let saved = await db.collection("billing_invoices").findOne(); assert.equal(saved.totalAmount, 17700); assert.equal(saved.baseAmount, 15000); assert.equal(saved.gstPercent, 18); assert.equal(saved.gstPaise, 270000); assert.equal(saved.totalPerson, 4); assert.equal(saved.companyAddress, "Invoice UI Office, New Delhi"); assert.deepEqual(saved.companyContactIds, selectedContactIds); assert.deepEqual(saved.companyPhones.slice(1), selectedContactIds.slice(1).map((id) => companyContacts.find((contact) => contact._id === id).phone)); assert.equal(saved.companyPhone, saved.companyPhones.join(" / ")); assert.equal(saved.companyBankDetails.accountName, "JOY VACATION PRIVATE LIMITED"); assert.equal(saved.companyBankDetails.bankName, "HDFC"); assert.equal(saved.companyBankDetails.branch, "Invoice Bank Branch, Dwarka"); assert.equal(saved.companyBankDetails.accountNumber, "50200070451334"); assert.equal(saved.companyBankDetails.ifsc, "HDFC0003756"); assert.equal(saved.companyBankDetails.gstin, "07ABCDE1234F1Z5"); assert.equal(saved.paymentQrAsset, "Joyvacation QR"); assert.equal(saved.gstId, gst._id); assert.equal(saved.agentName, "Invoice UI Agent"); assert.equal(saved.recipientDetails, "Accounts\nNew Delhi"); assert.equal(saved.logoKey, "joy_vacation");
   assert.equal(saved.invoiceNumber, "EI/UI/015");
   await click("Download PDF", container.querySelector(".invoice-detail")); await waitFor(() => downloads.length === 1 && !container.querySelector(".invoice-detail button").disabled, "PDF download"); assert.equal(downloads[0], "Invoice-EI-UI-015.pdf");
   let printCalls = 0; win.print = () => { printCalls++; };

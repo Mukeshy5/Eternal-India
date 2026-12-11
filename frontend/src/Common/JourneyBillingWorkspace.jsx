@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, deleteBusinessRecord } from "./api";
 import { usePanelNavigationGuard } from "./panel/PanelNavigationContext";
 import VoucherEditor from "./VoucherEditor";
 import BillingDocument from "./BillingDocument";
@@ -12,7 +12,7 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
   const [editor, setEditor] = useState(initialCreate ? { key: crypto.randomUUID(), voucher: null } : null), [selected, setSelected] = useState(null);
   const [filters, setFilters] = useState(emptyFilters), [query, setQuery] = useState(emptyFilters), [page, setPage] = useState(1), [pageSize, setPageSize] = useState(20), [data, setData] = useState(null), [options, setOptions] = useState(null);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [refresh, setRefresh] = useState(0);
-  const lock = useRef(false), alive = useRef(true), operation = useRef(null), detail = useRef(null), editorTop = useRef(null);
+  const lock = useRef(false), alive = useRef(true), operation = useRef(null), historyRequest = useRef(null), detail = useRef(null), editorTop = useRef(null);
   const printRequested = useRef(false);
   usePanelNavigationGuard(false, busy);
   useEffect(() => { alive.current = true; return () => { alive.current = false; operation.current?.abort(); }; }, []);
@@ -26,6 +26,7 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
   }
   useEffect(() => {
     const controller = new AbortController(); let inFlight = false, pending = false;
+    historyRequest.current = controller;
     async function load() {
       if (inFlight) { pending = true; return; } inFlight = true; setLoading(true);
       try {
@@ -38,7 +39,7 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
       } catch (failure) { if (!controller.signal.aborted) fail(failure); }
       finally { inFlight = false; if (!controller.signal.aborted) setLoading(false); }
     }
-    const refreshHistory = () => { if (document.visibilityState !== "hidden") void load(); };
+    const refreshHistory = () => { if (!controller.signal.aborted && document.visibilityState !== "hidden") void load(); };
     void load(); const timer = window.setInterval(refreshHistory, 15000);
     window.addEventListener("focus", refreshHistory); window.addEventListener("journey-vouchers-changed", refreshHistory); window.addEventListener("journey-voucher-options-changed", refreshHistory);
     return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", refreshHistory); window.removeEventListener("journey-vouchers-changed", refreshHistory); window.removeEventListener("journey-voucher-options-changed", refreshHistory); };
@@ -71,7 +72,16 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
   function open(voucher, edit = false) { return run(async (signal) => { const { voucher: saved } = await api(`${apiBase}/vouchers/${voucher._id}`, { signal }); if (signal.aborted) return; setNotice(""); if (edit) { setSelected(null); setEditor({ key: saved._id + saved.revision, voucher: saved }); window.setTimeout(() => editorTop.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); } else { setSelected(saved); window.setTimeout(() => detail.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); } }); }
   function remove(voucher) {
     if (lock.current || !window.confirm(`Permanently delete invoice #${voucher.invoiceNumber} for ${voucher.guestName}? This removes the saved voucher and cannot be undone.`)) return;
-    void run(async (signal) => { await api(`${apiBase}/vouchers/${voucher._id}?revision=${voucher.revision}`, { method: "DELETE", signal }); if (signal.aborted) return; setSelected((current) => current?._id === voucher._id ? null : current); setNotice(`Invoice #${voucher.invoiceNumber} deleted.`); vouchersChanged(); setRefresh((value) => value + 1); });
+    void run(async (signal) => {
+      await deleteBusinessRecord(`${apiBase}/vouchers/${voucher._id}?revision=${voucher.revision}`, signal);
+      if (signal.aborted) return;
+      historyRequest.current?.abort();
+      setData((current) => current && { ...current, vouchers: current.vouchers.filter((item) => item._id !== voucher._id) });
+      setSelected((current) => current?._id === voucher._id ? null : current);
+      setNotice(`Invoice #${voucher.invoiceNumber} deleted.`);
+      vouchersChanged();
+      setRefresh((value) => value + 1);
+    });
   }
   function file(voucher) { return run(async (signal) => { const blob = await voucherFile(`${apiBase}/vouchers/${voucher._id}/pdf`, signal); if (!signal.aborted) downloadVoucherFile(blob, `journey-voucher-${voucher.invoiceNumber}.pdf`); }); }
   function printVoucher(voucher) { return run(async (signal) => { const { voucher: saved } = await api(`${apiBase}/vouchers/${voucher._id}`, { signal }); if (signal.aborted) return; printRequested.current = true; setSelected(saved); }); }

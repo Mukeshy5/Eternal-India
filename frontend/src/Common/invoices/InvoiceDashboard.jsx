@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, deleteBusinessRecord } from "../api";
 import { voucherFile, downloadVoucherFile } from "../voucherClient";
 import VoucherPdfPreview from "../VoucherPdfPreview";
 import { invoiceMoney, invoiceDateLabel, invoicePdfFilename } from "../../../../shared/invoices.js";
@@ -205,11 +205,7 @@ export default function InvoiceDashboard({
     )
       return;
     void perform(async (signal) => {
-      await api(`${path}/${invoice._id}`, {
-        method: "DELETE",
-        body: JSON.stringify({ version: invoice.version }),
-        signal,
-      });
+      await deleteBusinessRecord(`${path}/${invoice._id}?version=${invoice.version}`, signal);
       if (active.current) {
         listRequest.current?.abort();
         setData((current) => current && {

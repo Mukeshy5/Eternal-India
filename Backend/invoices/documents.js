@@ -28,6 +28,7 @@ async function invoiceAssets(logoKey) {
 // between the reserved, repeated letterhead and footer on subsequent A4 pages.
 async function renderInvoicePdf(invoice) {
   const [logo, paymentQr, stamp] = await invoiceAssets(invoice.logoKey), website = invoiceWebsite(invoice.logoKey), brandName = invoiceBrandName(invoice.logoKey);
+  const companyPhone = invoice.companyPhones?.filter(Boolean).join(" / ") || invoice.companyPhone || permanentCompanyPhone;
   const bank = invoice.logoKey === "joy_vacation"
     ? { ...invoiceBankForBrand(invoice.logoKey), branch: invoice.companyBankDetails?.branch || invoiceBankForBrand(invoice.logoKey).branch, gstin: invoice.companyBankDetails?.gstin || "" }
     : invoice.companyBankDetails;
@@ -54,7 +55,7 @@ async function renderInvoicePdf(invoice) {
       const detailsWidth = width - 170, detailsX = right - detailsWidth;
       const details = { width: detailsWidth, align: "right" };
       if (invoice.companyAddress) text(invoice.companyAddress, detailsX, 68, 7.5, muted, { ...details, lineGap: 1 });
-      text(`Contact: ${invoice.companyPhone || permanentCompanyPhone}`, detailsX, doc.y + 2, 7.5, muted, details);
+      text(`Contact: ${companyPhone}`, detailsX, doc.y + 2, 7.5, muted, details);
       const date = invoiceDateLabel(invoice.invoiceDate);
       const identity = `${invoice.invoiceNumber}  |  ${date}`;
       const identityY = Math.max(89, doc.y + 4);
@@ -70,8 +71,9 @@ async function renderInvoicePdf(invoice) {
       rule(headerRuleY, left, right, gold);
       rule(787, left, right, gold);
       text(brandName.toUpperCase(), left, 796, 7.5, plum, { width: width - 60 });
-      text(`Thank you for choosing ${brandName}!`, left, 810, 7.5, muted, { width: width - 60 });
-      text(website, right - 180, 810, 7.5, muted, { width: 180, align: "right" });
+      text(website, right - 180, 796, 7.5, muted, { width: 180, align: "right" });
+      text(`Contact: ${companyPhone}`, left, 809, 7.5, muted, { width });
+      text(`Thank you for choosing ${brandName}!`, left, doc.y + 2, 7.5, muted, { width: width - 60 });
       doc.page.margins.bottom = 70;
       flowStyle = previousStyle; doc.font("Invoice").fontSize(flowStyle.size).fillColor(flowStyle.color);
       doc.x = left; doc.y = headerRuleY + 14;
@@ -135,7 +137,7 @@ async function renderInvoicePdf(invoice) {
       const range = doc.bufferedPageRange();
       for (let i = 0; i < range.count; i++) {
         doc.switchToPage(i); doc.page.margins.bottom = 0;
-        text(`${i + 1} / ${range.count}`, right - 45, 802, 7.5, muted, { width: 45, align: "right", lineBreak: false });
+        text(`${i + 1} / ${range.count}`, right - 45, 824, 7.5, muted, { width: 45, align: "right", lineBreak: false });
       }
       doc.end();
     } catch (error) { reject(error); doc.end(); }

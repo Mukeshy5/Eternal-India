@@ -2,7 +2,7 @@ import PDFDocument from "pdfkit";
 import ExcelJS from "exceljs";
 import sharp from "sharp";
 import { fileURLToPath } from "node:url";
-import { voucherCompany as company, formatVoucherDate as date, formatVoucherMoney as money, voucherOffice, voucherWebsite, mealPlanLabel } from "../../shared/voucherBilling.js";
+import { voucherCompany as company, formatVoucherDate as date, formatVoucherMoney as money, voucherOffice, voucherNotePoints, voucherWebsite, mealPlanLabel } from "../../shared/voucherBilling.js";
 
 const fontPath = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
 const eternalIndiaStampPath = fileURLToPath(new URL("../../frontend/src/assets/Stamp and Signature/Eternal India Stamp .png", import.meta.url));
@@ -33,7 +33,8 @@ export async function voucherPdf(voucher) {
     stampPromises.set(logoKey, sharp(stampPath).png().toBuffer().catch((error) => { stampPromises.delete(logoKey); throw error; }));
   }
   const [logo, stamp] = await Promise.all([logoPromise, stampPromises.get(logoKey)]);
-  const office = voucherOffice(voucher), website = voucherWebsite(logoKey), contact = `${voucher.companyPhone || company.phone}   |   ${website}`;
+  const phone = voucher.companyPhones?.filter(Boolean).join(" / ") || voucher.companyPhone || company.phone;
+  const office = voucherOffice(voucher), website = voucherWebsite(logoKey), contact = `${phone}   |   ${website}`;
   return pdf((doc) => {
     const left = 36, width = doc.page.width - left * 2, right = left + width;
     const plum = "#71314f", gold = "#c8a56e", ink = "#25364b", muted = "#7c7080", rule = "#e7dfe4";
@@ -120,6 +121,18 @@ export async function voucherPdf(voucher) {
     // PDFKit continues long requirements within the reserved header/footer margins.
     text(voucher.requirement, left + 14, y + 17, 10, ink, { width: width - 28, lineGap: 2 });
     y = doc.y + 16;
+    const notes = voucherNotePoints(voucher.notes);
+    if (notes.length) {
+      ensureSpace(38);
+      text("NOTES", left + 14, y, 7.5, muted, { width: width - 28, characterSpacing: .5 });
+      y = doc.y + 4;
+      for (const [index, note] of notes.entries()) {
+        ensureSpace(18);
+        text(`${index + 1}. ${note}`, left + 14, y, 9, ink, { width: width - 28, lineGap: 2 });
+        y = doc.y + 3;
+      }
+      y += 10;
+    }
     doc.font("Voucher").fontSize(7.5);
     const noteHeight = doc.heightOfString(company.note, { width, align: "center" });
     ensureSpace(94 + noteHeight + 12);

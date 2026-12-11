@@ -3,7 +3,8 @@ import { api } from "../api";
 import { calculateInvoice, invoiceBank, joyVacationBank, invoiceLogoOptions, invoiceNotes, invoiceNumberMaxLength, invoiceToday, invoiceMoney } from "../../../../shared/invoices.js";
 import { usePanelNavigationGuard } from "../panel/PanelNavigationContext";
 import InvoiceTemplate from "./InvoiceTemplate";
-import { permanentCompanyPhone } from "../../../../shared/companyContacts.js";
+import { companyContactSlots, permanentCompanyPhone } from "../../../../shared/companyContacts.js";
+import CompanyContactFields from "../CompanyContactFields";
 
 export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, apiBase = "/admin", onUnauthorized }) {
   const [initial] = useState(() => ({
@@ -19,7 +20,7 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     headerAddressId: invoice?.headerAddressId || "",
     branchAddressId: invoice?.branchAddressId || "",
     gstId: invoice?.gstId || "",
-    companyContactId: invoice?.companyContactId || "permanent",
+    companyContactIds: invoice ? companyContactSlots(invoice.companyContactIds, invoice.companyContactId) : null,
     recipientDetails: invoice?.recipientDetails || "",
     description: invoice?.description || "Travel / Tour Services",
     notes: invoice?.notes ?? invoiceNotes,
@@ -28,11 +29,19 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
   const [form, setForm] = useState(initial), [attempted, setAttempted] = useState(false);
   const [options, setOptions] = useState(null), [optionsError, setOptionsError] = useState(""), [loadingOptions, setLoadingOptions] = useState(true);
   const [requestId] = useState(() => crypto.randomUUID()), heading = useRef(null);
+  const companyContactIds = form.companyContactIds ?? companyContactSlots(options?.defaultCompanyContactIds);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   usePanelNavigationGuard(dirty, busy);
   const basePrice = calculateInvoice(form.totalPerson, form.baseAmount);
   const price = form.addGst ? calculateInvoice(form.totalPerson, form.baseAmount, form.gstPercent) : basePrice;
   const change = (event) => setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  function updateCompanyContact(index, value) {
+    setForm((current) => {
+      const selected = [...(current.companyContactIds ?? companyContactIds)];
+      selected[index] = value;
+      return { ...current, companyContactIds: selected };
+    });
+  }
   useEffect(() => {
     const controller = new AbortController();
     const loadState = { loading: false, reload: false };
@@ -48,7 +57,7 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
             api(`${apiBase}/invoices/options`, { signal: controller.signal }),
           ]);
           if (!controller.signal.aborted) {
-            setOptions({ officeAddresses: result.officeAddresses, gstRates: result.gstRates, contacts: contactOptions.contacts });
+            setOptions({ officeAddresses: result.officeAddresses, gstRates: result.gstRates, ...contactOptions });
             setOptionsError("");
           }
         } while (loadState.reload && !controller.signal.aborted);
@@ -85,8 +94,10 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     const legacyHeaderAddress = invoice && !invoice.headerAddressId;
     const headerSelectionValid = legacyHeaderAddress && !form.headerAddressId || form.headerAddressId;
     const { addGst, ...invoiceFields } = form;
-    if (price && bankSelectionValid && headerSelectionValid) onSave({ ...invoiceFields, gstPercent: addGst ? form.gstPercent : null, ...price, ...(invoice ? { version: invoice.version } : { requestId }) });
-    else heading.current?.focus();
+    if (price && bankSelectionValid && headerSelectionValid) {
+      if (!form.companyContactIds) setForm((current) => ({ ...current, companyContactIds }));
+      onSave({ ...invoiceFields, companyContactIds, companyContactId: companyContactIds[0], gstPercent: addGst ? form.gstPercent : null, ...price, ...(invoice ? { version: invoice.version } : { requestId }) });
+    } else heading.current?.focus();
   }
   const field = (name, label, props = {}, multiline = false) => <label className={`invoice-field ${multiline ? "invoice-field-wide" : ""}`} key={name}><span>{label}</span>{multiline ? <textarea name={name} value={form[name]} onChange={change} rows={name === "notes" ? 7 : 3} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `invoice-error-${name}` : undefined} {...props} /> : <input name={name} value={form[name]} onChange={change} aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `invoice-error-${name}` : undefined} {...props} />}{errors[name] && <small id={`invoice-error-${name}`} role="alert">{errors[name]}</small>}</label>;
   const officeAddresses = options?.officeAddresses || [], gstRates = options?.gstRates || [];
@@ -94,8 +105,15 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
   const previewHeaderAddress = selectedHeaderAddress?.address || (form.headerAddressId === initial.headerAddressId ? invoice?.companyAddress : "");
   const selectedAddress = officeAddresses.find((item) => item._id === form.branchAddressId);
   const selectedGst = gstRates.find((item) => item._id === form.gstId);
-  const selectedContact = options?.contacts.find((item) => item._id === form.companyContactId);
-  const previewCompanyPhone = selectedContact?.phone || (form.companyContactId === invoice?.companyContactId ? invoice?.companyPhone : "") || permanentCompanyPhone;
+  const previewCompanyPhones = companyContactIds.map((contactId, index) => {
+    if (!contactId) return "";
+    const selected = options?.contacts.find((item) => item._id === contactId);
+    if (selected) return selected.phone;
+    if (invoice?.companyContactIds?.[index] === contactId && invoice.companyPhones?.[index]) return invoice.companyPhones[index];
+    if (invoice?.companyContactId === contactId && invoice.companyPhone) return invoice.companyPhone;
+    return contactId === "permanent" ? permanentCompanyPhone : "";
+  }).filter(Boolean);
+  const previewCompanyPhone = previewCompanyPhones.join(" / ") || permanentCompanyPhone;
   const isJoyVacation = form.logoKey === "joy_vacation";
   const previewBank = isJoyVacation ? {
     ...joyVacationBank,
@@ -122,7 +140,14 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
       <label className="invoice-field invoice-field-wide"><span>Printout top address *</span><select name="headerAddressId" required={!(invoice && !invoice.headerAddressId)} value={form.headerAddressId} onChange={change} aria-invalid={!!errors.headerAddressId}><option value="">Select address for the top of printout</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{invoice?.headerAddressId && !officeAddresses.some((item) => item._id === invoice.headerAddressId) && <option value={invoice.headerAddressId}>{invoice.companyAddress} (saved snapshot)</option>}</select>{errors.headerAddressId && <small role="alert">{errors.headerAddressId}</small>}{selectedHeaderAddress && <p className="invoice-info"><b>Top address live preview:</b> {selectedHeaderAddress.address}</p>}</label>
       <label className="invoice-field"><span>Branch address *</span><select name="branchAddressId" required={isJoyVacation || !legacyBankSnapshot} value={form.branchAddressId} onChange={change} aria-invalid={!!errors.branchAddressId}><option value="">Select saved office address</option>{officeAddresses.map((item) => <option key={item._id} value={item._id}>{item.address}</option>)}{invoice?.branchAddressId && !officeAddresses.some((item) => item._id === invoice.branchAddressId) && <option value={invoice.branchAddressId}>{invoice.companyBankDetails.branch} (saved snapshot)</option>}</select>{errors.branchAddressId && <small role="alert">{errors.branchAddressId}</small>}</label>
       <label className="invoice-field"><span>GST number {isJoyVacation ? "(optional)" : "*"}</span><select name="gstId" required={!isJoyVacation && !legacyBankSnapshot} value={form.gstId} onChange={change} aria-invalid={!!errors.gstId}><option value="">Select company GST number</option>{gstRates.map((item) => <option key={item._id} value={item._id} disabled={!item.gstNumber}>{item.gstNumber || "GST number not configured"}</option>)}{invoice?.gstId && !gstRates.some((item) => item._id === invoice.gstId) && <option value={invoice.gstId}>{invoice.companyBankDetails.gstin} (saved snapshot)</option>}</select>{errors.gstId && <small role="alert">{errors.gstId}</small>}</label>
-      <label className="invoice-field"><span>Company contact number *</span><select name="companyContactId" required value={form.companyContactId} onChange={change} aria-invalid={!!errors.companyContactId}>{(options?.contacts || []).map((item) => <option key={item._id} value={item._id}>{item.label} · {item.phone}</option>)}{invoice && form.companyContactId !== "permanent" && !(options?.contacts || []).some((item) => item._id === form.companyContactId) && <option value={form.companyContactId}>Saved contact · {invoice.companyPhone}</option>}</select>{errors.companyContactId && <small role="alert">{errors.companyContactId}</small>}</label>
+      <CompanyContactFields
+        className="invoice-field"
+        companyContactIds={companyContactIds}
+        contacts={options?.contacts || []}
+        savedPhones={invoice?.companyPhones || [invoice?.companyPhone]}
+        error={errors.companyContactIds || errors.companyContactId}
+        onChange={updateCompanyContact}
+      />
       {field("recipientDetails", "To: billing address / recipient details", { maxLength: 4000, placeholder: "Address, contact details or billing instructions" }, true)}
       {field("description", "Description / particulars *", { required: true, maxLength: 300 }, true)}
     </div>
@@ -141,5 +166,5 @@ export default function InvoiceForm({ invoice, busy, errors, onSave, onCancel, a
     {attempted && !isJoyVacation && !form.gstId && !legacyBankSnapshot && <p className="invoice-error" role="alert">Select a saved GST number.</p>}
     {field("notes", "Invoice notes (one per line)", { maxLength: 6000 }, true)}
     <div className="invoice-actions"><button className="invoice-primary" type="submit" disabled={loadingOptions || !!optionsError}>{busy ? "Saving…" : invoice ? "Save invoice changes" : "Save invoice"}</button><button type="button" onClick={cancel}>Cancel</button></div></fieldset>
-  </form><aside className="invoice-draft"><div className="invoice-preview-caption"><strong>Live preview</strong><span>PDF and print use the saved invoice</span></div><InvoiceTemplate draft invoice={{ ...form, ...price, companyAddress: previewHeaderAddress, companyPhone: previewCompanyPhone, companyBankDetails: previewBank, invoiceNumber: form.invoiceNumber.trim(), totalAmount: price?.totalAmount || 0 }} /></aside></div>;
+  </form><aside className="invoice-draft"><div className="invoice-preview-caption"><strong>Live preview</strong><span>PDF and print use the saved invoice</span></div><InvoiceTemplate draft invoice={{ ...form, ...price, companyAddress: previewHeaderAddress, companyPhones: previewCompanyPhones, companyPhone: previewCompanyPhone, companyBankDetails: previewBank, invoiceNumber: form.invoiceNumber.trim(), totalAmount: price?.totalAmount || 0 }} /></aside></div>;
 }
