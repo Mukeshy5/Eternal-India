@@ -32,6 +32,7 @@ import { createEnquirySystem } from "./enquiries/index.js";
 import { registerEnquiryRoutes, registerWhatsAppWebhook } from "./enquiries/routes.js";
 import { authenticatePanel } from "./lib/panel-auth.js";
 import { registerStaffPortal } from "./staff-portal/routes.js";
+import { registerProgramRoutes } from "./programs/routes.js";
 import { createDataControl } from "./data-control/service.js";
 import { registerDataControl, storageWriteGuard } from "./data-control/routes.js";
 import { activityQuery, createActivityLog } from "./lib/activity-log.js";
@@ -129,6 +130,7 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
   app.use(["/api/admin/vouchers", "/api/technical/vouchers", "/api/staff/vouchers"], express.json({ limit: "64kb" }));
   app.use(["/api/invoices", "/api/admin/invoices", "/api/technical/invoices"], express.json({ limit: "64kb" }));
   app.use(["/api/admin/letters", "/api/technical/letters"], express.json({ limit: "128kb" }));
+  app.use(["/api/admin/programs", "/api/technical/programs", "/api/staff/programs", "/api/admin/program-settings", "/api/technical/program-settings", "/api/staff/program-settings"], express.json({ limit: "4mb" }));
   app.use("/api/technical/data-control", express.json({ limit: "128kb" }));
   app.use(express.json({ limit: "16kb" }));
 
@@ -304,6 +306,7 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
   registerContactRoutes({ management, db, requireAdmin, realtime: enquirySystem.realtime });
   registerStaffRoutes({ management, db, requireAdmin, config });
   registerStaffPortal({ app, management, db, requireAdmin, config, enquiries: enquirySystem.enquiries, activityLog, realtime: enquirySystem.realtime });
+  registerProgramRoutes({ app, management, db, requireAdmin, config, dataControl });
   registerLetterRoutes({ management, db, requireAdmin, config });
   registerDataControl({ app, control: dataControl, db, config, activityLog });
   app.use(["/api/admin", "/api/technical"], management);

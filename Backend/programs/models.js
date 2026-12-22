@@ -1,0 +1,45 @@
+import { defaultPackageTerms } from "./terms.js";
+
+export const programCollection = "tour_programs";
+export const programSettingsCollection = "tour_program_settings";
+
+export async function ensureProgramModels(db) {
+  try {
+    await db.createCollection(programCollection, {
+      validator: {
+        $jsonSchema: {
+          bsonType: "object",
+          required: ["programId", "programName", "tourName", "duration", "destinations", "days", "quotations", "hotels", "additionalNotes", "status", "company", "version", "requestKey", "createdAt", "updatedAt", "createdBy", "updatedBy", "history"],
+          properties: {
+            programId: { bsonType: "string", pattern: "^TI-[0-9]{4}-[0-9]{5,}$" },
+            programName: { bsonType: "string", minLength: 1, maxLength: 160 },
+            tourName: { bsonType: "string", minLength: 1, maxLength: 160 },
+            startDate: { bsonType: "string", pattern: "^$|^\\d{4}-\\d{2}-\\d{2}$" },
+            duration: { bsonType: "object" }, destinations: { bsonType: "array", maxItems: 30 },
+            travellers: { bsonType: ["int", "long", "double"], minimum: 1, maximum: 100000 },
+            days: { bsonType: "array", maxItems: 180 }, quotations: { bsonType: "array", maxItems: 100 }, hotels: { bsonType: "array", maxItems: 100 },
+            additionalNotes: { bsonType: "string", maxLength: 12000 }, status: { enum: ["draft", "saved"] }, company: { bsonType: "object" }, packageTerms: { bsonType: "object" },
+            version: { bsonType: ["int", "long", "double"], minimum: 1 }, requestKey: { bsonType: "string" },
+            createdAt: { bsonType: "date" }, updatedAt: { bsonType: "date" }, createdBy: { bsonType: "object" }, updatedBy: { bsonType: "object" },
+            history: { bsonType: "array", maxItems: 500 },
+          },
+        },
+      },
+      validationLevel: "strict",
+      validationAction: "error",
+    });
+  } catch (error) {
+    if (error.code !== 48) throw error;
+  }
+  await Promise.all([
+    db.collection(programCollection).createIndex({ programId: 1 }, { unique: true }),
+    db.collection(programCollection).createIndex({ requestKey: 1 }, { unique: true }),
+    db.collection(programCollection).createIndex({ updatedAt: -1, _id: -1 }),
+    db.collection(programCollection).createIndex({ status: 1, updatedAt: -1 }),
+  ]);
+  await db.collection(programSettingsCollection).updateOne(
+    { _id: "package-terms" },
+    { $setOnInsert: { version: 1, sections: defaultPackageTerms(), updatedAt: new Date(), updatedBy: { type: "system", name: "System default" } } },
+    { upsert: true },
+  );
+}

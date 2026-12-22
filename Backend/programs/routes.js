@@ -1,0 +1,201 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { Router } from "express";
+import { ObjectId } from "mongodb";
+import { rateLimit } from "express-rate-limit";
+import sharp from "sharp";
+import { letterCompany } from "../../shared/employmentLetters.js";
+import { technicalAccess } from "../festivals/permissions.js";
+import { authenticateStaff, staffCookie } from "../staff-portal/auth.js";
+import { programCollection, programSettingsCollection } from "./models.js";
+import { validateProgram } from "./validation.js";
+import { defaultPackageTerms, normalizePackageTerms } from "./terms.js";
+import { tourProgramPdf } from "./documents.js";
+
+const validId = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(value) ? new ObjectId(value) : null;
+const validKey = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const excluded = { "company.logoBytes": 0, requestHash: 0 };
+const publicRecord = (record) => {
+  if (!record) return record;
+  const { company, requestHash: _hash, ...rest } = record;
+  const { logoBytes: _logo, ...publicCompany } = company || {};
+  return { ...rest, company: publicCompany };
+};
+const projection = { ...excluded };
+const searchPattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const actorFor = (req) => req.staffAccount
+  ? { type: "staff", id: req.staffAccount._id.toString(), staffId: req.employee._id.toString(), name: req.employee.name, employeeId: req.employee.employeeId }
+  : { type: req.originalUrl.startsWith("/api/technical/") ? "technical" : "admin", id: req.admin._id.toString(), name: req.admin.name || req.admin.email, email: req.admin.email };
+
+export function registerProgramRoutes({ app, management, db, requireAdmin, config, dataControl }) {
+  const programs = db.collection(programCollection), settings = db.collection(programSettingsCollection), router = Router();
+  const pdfLimit = rateLimit({ windowMs: 60000, limit: 30, keyGenerator: (req) => req.staffAccount?._id?.toString() || req.admin?._id?.toString() || "tour-program-unknown-account", standardHeaders: "draft-8", legacyHeaders: false, message: { message: "Too many itinerary PDF requests. Please wait a minute and try again." } });
+  const companyLogo = async () => {
+    const path = fileURLToPath(new URL("../../frontend/public/logo.webp", import.meta.url));
+    return sharp(await readFile(path)).resize({ width: 500, withoutEnlargement: true }).png().toBuffer();
+  };
+  const companyDetails = async () => {
+    const saved = await db.collection("employment_letter_settings").findOne({ _id: "company" }, { projection: { company: 1 } });
+    return { ...letterCompany, ...(saved?.company || {}), name: saved?.company?.name || config.companyName || letterCompany.name, email: saved?.company?.email || config.smtp.from || config.email.from || "", logoBytes: await companyLogo() };
+  };
+  const packageTerms = async () => {
+    await settings.updateOne({ _id: "package-terms" }, { $setOnInsert: { version: 1, sections: defaultPackageTerms(), updatedAt: new Date(), updatedBy: { type: "system", name: "System default" } } }, { upsert: true });
+    return settings.findOne({ _id: "package-terms" });
+  };
+  const managementGuard = (action = "view") => [requireAdmin, (req, res, next) => {
+    if (!req.originalUrl.startsWith("/api/technical/")) return next();
+    const access = technicalAccess(req.admin, config);
+    const permission = action === "view" || action === "export" ? "dashboard" : "settings";
+    if (!access.technical || !access.permissions.includes(permission)) return res.status(403).json({ message: "Your Technical Panel permissions do not allow this tour program action." });
+    next();
+  }];
+  const staffSession = async (req, res, next) => {
+    const auth = await authenticateStaff({ db, config, token: req.cookies?.[staffCookie] });
+    if (!auth) return res.status(401).json({ message: "Your staff session expired or access was disabled. Please sign in again." });
+    req.staffAccount = auth.account;
+    req.employee = auth.employee;
+    req.staffClaims = auth.claims;
+    next();
+  };
+  const staffGuard = (permission = "view") => [staffSession, (req, res, next) => {
+    if (!Array.isArray(req.staffAccount.programPermissions) || !req.staffAccount.programPermissions.includes(permission)) return res.status(403).json({ message: "Your Staff Login does not have permission for this tour program action." });
+    next();
+  }];
+  const permissionsFor = (req) => {
+    if (req.staffAccount) return req.staffAccount.programPermissions || [];
+    if (!req.originalUrl.startsWith("/api/technical/")) return ["view", "create", "edit", "delete", "export", "manageTerms"];
+    const access = technicalAccess(req.admin, config);
+    return ["view", ...(access.permissions.includes("dashboard") ? ["export"] : []), ...(access.permissions.includes("settings") ? ["create", "edit", "delete", "manageTerms"] : [])];
+  };
+  const sendPdf = (res, pdf, record, download) => res.set({
+    "Content-Type": "application/pdf",
+    "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${record.programId}.pdf"`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  }).send(pdf);
+
+  async function list(req, res) {
+    const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
+    const status = ["draft", "saved"].includes(req.query.status) ? req.query.status : "";
+    const page = Math.max(1, Math.min(100000, Number.parseInt(req.query.page, 10) || 1)), limit = 20;
+    const filter = { ...(status ? { status } : {}), ...(search ? { $or: ["programId", "programName", "tourName", "destinations"].map((key) => ({ [key]: { $regex: searchPattern(search), $options: "i" } })) } : {}) };
+    const [records, total, company, activeTerms] = await Promise.all([
+      programs.find(filter, { projection }).sort({ updatedAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+      programs.countDocuments(filter), companyDetails(), packageTerms(),
+    ]);
+    res.set("Cache-Control", "private, no-store").json({ programs: records.map(publicRecord), total, page, pages: Math.max(1, Math.ceil(total / limit)), company: publicRecord({ company }).company, packageTerms: { version: activeTerms.version, sections: activeTerms.sections, updatedAt: activeTerms.updatedAt, updatedBy: activeTerms.updatedBy }, permissions: permissionsFor(req) });
+  }
+  async function getPackageTerms(req, res) {
+    const active = await packageTerms();
+    res.set("Cache-Control", "private, no-store").json({ packageTerms: { version: active.version, sections: active.sections, updatedAt: active.updatedAt, updatedBy: active.updatedBy } });
+  }
+  async function updatePackageTerms(req, res) {
+    const active = await packageTerms();
+    if (!Number.isInteger(req.body?.version) || req.body.version !== active.version) return res.status(409).json({ message: "Package terms changed in another session. Refresh them before saving." });
+    let sections;
+    try { sections = req.body.reset === true ? defaultPackageTerms() : normalizePackageTerms({ sections: req.body.sections }); }
+    catch (error) { return res.status(400).json({ message: error.message || "Please check the package terms and try again." }); }
+    const saved = await settings.findOneAndUpdate(
+      { _id: "package-terms", version: active.version },
+      { $set: { sections, updatedAt: new Date(), updatedBy: actorFor(req) }, $inc: { version: 1 } },
+      { returnDocument: "after" },
+    );
+    if (!saved) return res.status(409).json({ message: "Package terms changed in another session. Refresh them before saving." });
+    res.set("Cache-Control", "private, no-store").json({ packageTerms: { version: saved.version, sections: saved.sections, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy } });
+  }
+  async function detail(req, res) {
+    const id = validId(req.params.id), record = id && await programs.findOne({ _id: id }, { projection });
+    if (!record) return res.status(404).json({ message: "Tour program not found." });
+    res.set("Cache-Control", "private, no-store").json({ program: publicRecord(record) });
+  }
+  async function create(req, res) {
+    if (!validKey(req.body?.requestKey)) return res.status(400).json({ message: "Reopen the tour program editor and try again." });
+    const payloadHash = hash(JSON.stringify({ ...req.body, requestKey: undefined }));
+    const previous = await programs.findOne({ requestKey: req.body.requestKey }, { projection: { "company.logoBytes": 0 } });
+    if (previous) return previous.requestHash === payloadHash ? res.json({ program: publicRecord(previous) }) : res.status(409).json({ message: "This save request was already used for different content. Reopen the saved program before editing." });
+    const { fields, errors } = validateProgram(req.body);
+    if (Object.keys(errors).length) return res.status(400).json({ message: "Please check the highlighted tour program details.", errors });
+    const now = new Date(), actor = actorFor(req), year = now.getFullYear();
+    const counter = await db.collection("tour_program_counters").findOneAndUpdate({ _id: String(year) }, { $inc: { sequence: 1 } }, { upsert: true, returnDocument: "after" });
+    const activeTerms = await packageTerms();
+    const record = {
+      ...fields,
+      packageTerms: { version: activeTerms.version, sections: activeTerms.sections },
+      _id: new ObjectId(),
+      programId: `TI-${year}-${String(counter.sequence).padStart(5, "0")}`,
+      company: await companyDetails(),
+      version: 1,
+      requestKey: req.body.requestKey,
+      requestHash: payloadHash,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: actor,
+      updatedBy: actor,
+      history: [{ version: 1, status: fields.status, action: "created", at: now, by: actor }],
+    };
+    try { await programs.insertOne(record); }
+    catch (error) {
+      if (error.code !== 11000) throw error;
+      const retry = await programs.findOne({ requestKey: req.body.requestKey }, { projection: { "company.logoBytes": 0 } });
+      if (retry?.requestHash === payloadHash) return res.json({ program: publicRecord(retry) });
+      return res.status(409).json({ message: "A program already used this save request. Refresh the program list and try again." });
+    }
+    res.status(201).json({ program: publicRecord(record) });
+  }
+  async function update(req, res) {
+    const id = validId(req.params.id), current = id && await programs.findOne({ _id: id }, { projection });
+    if (!current) return res.status(404).json({ message: "Tour program not found." });
+    if (!Number.isInteger(req.body?.version) || req.body.version !== current.version) return res.status(409).json({ message: "This tour program changed. Refresh it before saving." });
+    const { fields, errors } = validateProgram(req.body);
+    if (Object.keys(errors).length) return res.status(400).json({ message: "Please check the highlighted tour program details.", errors });
+    const now = new Date(), actor = actorFor(req), version = current.version + 1;
+    const updated = await programs.findOneAndUpdate(
+      { _id: current._id, version: current.version },
+      { $set: { ...fields, updatedAt: now, updatedBy: actor }, $inc: { version: 1 }, $push: { history: { $each: [{ version, status: fields.status, action: "updated", at: now, by: actor }], $slice: -500 } } },
+      { returnDocument: "after", projection },
+    );
+    if (!updated) return res.status(409).json({ message: "This tour program changed. Refresh it before saving." });
+    res.json({ program: publicRecord(updated) });
+  }
+  async function remove(req, res) {
+    const id = validId(req.params.id);
+    if (!id || !Number.isInteger(req.body?.version) || req.body.version < 1) return res.status(400).json({ message: "Choose a saved tour program and its current version." });
+    if (req.staffAccount && dataControl) {
+      return dataControl.withQueuedLock(async (check) => {
+        const current = await programs.findOne({ _id: id }, { projection: { version: 1 } });
+        if (!current) return res.status(404).json({ message: "Tour program not found." });
+        if (current.version !== req.body.version) return res.status(409).json({ message: "This tour program changed or was deleted. Refresh the list before deleting." });
+        await dataControl.createBackup({ actor: { _id: req.staffAccount._id.toString() }, reason: "before-manual-delete", check });
+        await check();
+        const result = await programs.deleteOne({ _id: id, version: req.body.version });
+        if (!result.deletedCount) return res.status(409).json({ message: "This tour program changed or was deleted. Refresh the list before deleting." });
+        return res.sendStatus(204);
+      });
+    }
+    const result = await programs.deleteOne({ _id: id, version: req.body.version });
+    if (!result.deletedCount) return res.status(409).json({ message: "This tour program changed or was deleted. Refresh the list before deleting." });
+    res.sendStatus(204);
+  }
+  async function pdf(req, res) {
+    const id = validId(req.params.id), record = id && await programs.findOne({ _id: id }, { projection: { requestHash: 0 } });
+    if (!record) return res.status(404).json({ message: "Tour program not found." });
+    sendPdf(res, await tourProgramPdf(record), record, req.query.download === "true");
+  }
+  const registerRoutes = (target, guard) => {
+    target.get("/programs", ...guard("view"), list);
+    target.get("/program-settings/package-terms", ...guard("view"), getPackageTerms);
+    target.put("/program-settings/package-terms", ...guard("settings"), updatePackageTerms);
+    target.get("/programs/:id", ...guard("view"), detail);
+    target.post("/programs", ...guard("create"), pdfLimit, create);
+    target.patch("/programs/:id", ...guard("edit"), pdfLimit, update);
+    target.delete("/programs/:id", ...guard("delete"), remove);
+    target.get("/programs/:id/pdf", ...guard("export"), pdfLimit, pdf);
+  };
+  registerRoutes(router, managementGuard);
+  management.use(router);
+  const staffRouter = Router();
+  registerRoutes(staffRouter, staffGuard);
+  app.use("/api/staff", staffRouter);
+}

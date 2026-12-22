@@ -60,7 +60,7 @@ export function storageWriteGuard(control, { config } = {}) {
     const voucherQuote = req.method === "POST" && /^\/(?:admin|technical|staff)\/vouchers\/quote\/?$/i.test(req.path);
     if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method) || boundedContactWrite || voucherQuote || /^\/(?:technical\/data-control|(?:admin|technical|staff|auth)\/(?:login|logout|me|password|forgot-password|reset-password|socket-ticket)|enquiries)\b/.test(req.path)) return next();
     try {
-      const businessDelete = req.method === "DELETE" && /^\/(?:(?:admin|technical)\/)?(?:enquiries|invoices|vouchers|staff(?:-attendance|-calendar)?|hotels|gst|office-addresses|letters|festival-decorations|festivals|festival-schedules|decoration-history|promotions|offer-images)(?:\/|$)/.test(req.path);
+      const businessDelete = req.method === "DELETE" && /^\/(?:(?:admin|technical)\/)?(?:enquiries|invoices|vouchers|staff(?:-attendance|-calendar)?|hotels|gst|office-addresses|letters|programs|festival-decorations|festivals|festival-schedules|decoration-history|promotions|offer-images)(?:\/|$)/.test(req.path);
       if (businessDelete && config) {
         const path = req.path;
         const panel = path.startsWith("/technical/") ? "technical" : path.startsWith("/admin/") ? "admin" : "either";

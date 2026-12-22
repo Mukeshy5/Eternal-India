@@ -21,7 +21,7 @@ export default function PanelLayout({ admin, technical, staffPanel = false, sect
   const sidebar = useRef(null);
   const navigation = usePanelNavigation();
   const guardLink = (event) => { if (navigation && !navigation.confirmNavigation()) event.preventDefault(); };
-  const visible = Object.entries(sections).filter(([, item]) => (!item.adminPanelOnly || !technical) && (!item.technical || technical) && (!item.adminOnly || !technical && admin.canManageAccounts) && (!item.permission || admin.staffPermissions?.includes(item.permission)) && (item !== panelSections.festivals || !Array.isArray(admin.technicalPermissions) || admin.technicalPermissions.length));
+  const visible = Object.entries(sections).filter(([, item]) => (!item.adminPanelOnly || !technical) && (!item.technical || technical) && (!item.adminOnly || !technical && admin.canManageAccounts) && (!item.permission || admin.staffPermissions?.includes(item.permission)) && (!item.technicalPermission || !technical || admin.technicalPermissions?.includes(item.technicalPermission)) && (item !== panelSections.festivals || !Array.isArray(admin.technicalPermissions) || admin.technicalPermissions.length));
   const groups = [...new Set(visible.map(([, item]) => item.group))];
   const current = sections[section];
   const panelName = staffPanel ? "Staff" : technical ? "Technical" : "Admin";

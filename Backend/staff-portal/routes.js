@@ -22,6 +22,7 @@ import { ensureStaffPortalModels } from "./models.js";
 import { publishStaffNotification } from "./notifications.js";
 import { registerStaffLiveConnection, unregisterStaffLiveConnection, broadcastChanged } from "./livehub.js";
 import { staffActivityFilter } from "./workspace.js";
+import { programPermissionKeys } from "../../shared/programs.js";
 
 const objectId = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(value) ? new ObjectId(value) : null;
 const usernameOf = (value) => typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -80,8 +81,9 @@ export function registerStaffPortal({ app, management, db, config, requireAdmin,
   });
   management.patch("/staff-accounts/:id", ...technical, async (req, res) => {
     const account = await findAccount(req.params.id); checkVersion(req, account);
-    if (!req.body || Object.keys(req.body).some((key) => !["version", "status", "password", "canViewActivity"].includes(key)) || req.body.status === undefined && req.body.password === undefined && req.body.canViewActivity === undefined) throw enquiryError(400, "Choose an account status, new password or activity-history permission.");
+    if (!req.body || Object.keys(req.body).some((key) => !["version", "status", "password", "canViewActivity", "programPermissions"].includes(key)) || req.body.status === undefined && req.body.password === undefined && req.body.canViewActivity === undefined && req.body.programPermissions === undefined) throw enquiryError(400, "Choose an account status, new password or permission setting.");
     if (req.body.canViewActivity !== undefined && typeof req.body.canViewActivity !== "boolean") throw enquiryError(400, "Choose a valid activity-history permission.");
+    if (req.body.programPermissions !== undefined && (!Array.isArray(req.body.programPermissions) || req.body.programPermissions.some((key) => !programPermissionKeys.includes(key)))) throw enquiryError(400, "Choose valid tour program permissions.");
     const set = { updatedAt: new Date(), updatedBy: req.admin._id };
     if (req.body.status !== undefined) {
       if (!["active", "inactive"].includes(req.body.status)) throw enquiryError(400, "Choose Active or Inactive.");
@@ -90,12 +92,13 @@ export function registerStaffPortal({ app, management, db, config, requireAdmin,
     }
     if (req.body.password !== undefined) { if (!staffPasswordValid(req.body.password)) throw enquiryError(400, "Use 12–256 characters with uppercase, lowercase, a number and a symbol."); set.passwordHash = await hashPassword(req.body.password); }
     if (req.body.canViewActivity !== undefined) set.canViewActivity = req.body.canViewActivity;
+    if (req.body.programPermissions !== undefined) set.programPermissions = [...new Set(req.body.programPermissions)];
     const revokeSessions = req.body.status !== undefined || req.body.password !== undefined;
     const saved = await accounts.findOneAndUpdate({ _id: account._id, version: account.version }, { $set: set, $inc: { version: 1, ...(revokeSessions ? { authVersion: 1 } : {}) } }, { returnDocument: "after", projection: accountProjection });
     if (!saved) throw enquiryError(409, "This account changed. Refresh before saving.");
     if (revokeSessions) await tokens.deleteMany({ accountId: account._id });
     await audit(req, "updated", account);
-    if (req.body.canViewActivity !== undefined) void broadcastChanged(account.staffId.toString());
+    if (req.body.canViewActivity !== undefined || req.body.programPermissions !== undefined) void broadcastChanged(account.staffId.toString());
     res.json({ message: "Staff Login updated. Existing sessions have been revoked.", account: saved });
   });
   management.delete("/staff-accounts/:id", ...technical, async (req, res) => {

@@ -1,0 +1,79 @@
+import { moneyToPaise } from "../../shared/voucherBilling.js";
+
+const clean = (value, max) => typeof value === "string" ? value.trim().replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").slice(0, max) : "";
+const validStartDate = (value) => {
+  if (!value) return true;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+const asInteger = (value, min, max) => {
+  const number = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(number) && number >= min && number <= max ? number : null;
+};
+const strings = (value, maxItems, maxLength) => Array.isArray(value)
+  ? value.slice(0, maxItems).map((entry) => clean(entry, maxLength)).filter(Boolean)
+  : [];
+const dateValid = (value) => !value || typeof value === "string" && validStartDate(value);
+
+export function validateProgram(body) {
+  const errors = {}, input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const status = input.status === "saved" ? "saved" : input.status === "draft" ? "draft" : null;
+  if (!status) errors.status = "Choose Draft or Saved.";
+  const programName = clean(input.programName, 160), tourName = clean(input.tourName, 160);
+  if (!programName) errors.programName = "Enter a tour program name.";
+  if (!tourName) errors.tourName = "Enter a tour name.";
+  if (!dateValid(input.startDate || "")) errors.startDate = "Choose a valid tour starting date.";
+  const days = asInteger(input.duration?.days, 1, 180), nights = asInteger(input.duration?.nights, 0, 180);
+  if (days === null) errors.durationDays = "Choose a tour duration from 1 to 180 days.";
+  if (nights === null || days !== null && nights > days) errors.durationNights = "Choose a valid number of nights that does not exceed the number of days.";
+  const travellers = asInteger(input.travellers, 1, 100000);
+  if (travellers === null) errors.travellers = "Enter a traveller count from 1 to 100,000.";
+  const destinations = strings(input.destinations, 30, 100);
+  if (input.destinations !== undefined && !Array.isArray(input.destinations)) errors.destinations = "Enter destinations as a list.";
+  if (status === "saved" && !destinations.length) errors.destinations = "Add at least one destination before saving the tour program.";
+  const daysInput = Array.isArray(input.days) ? input.days : [];
+  if (input.days !== undefined && !Array.isArray(input.days)) errors.days = "Enter itinerary days as a list.";
+  if (daysInput.length > 180) errors.days = "A tour can contain at most 180 itinerary days.";
+  const itineraryDays = daysInput.slice(0, 180).map((day, index) => {
+    const source = day && typeof day === "object" ? day : {};
+    const dayNo = asInteger(source.dayNo ?? index + 1, 1, 180);
+    return {
+      dayNo: dayNo ?? index + 1,
+      title: clean(source.title, 160) || `Day ${index + 1}`,
+      destination: clean(source.destination, 120),
+      requirements: clean(source.requirements, 3000),
+      activities: clean(source.activities, 4000),
+      travelDetails: clean(source.travelDetails, 3000),
+      additionalDetails: clean(source.additionalDetails, 3000),
+      notes: clean(source.notes, 4000),
+    };
+  });
+  const dayNumbers = itineraryDays.map((day) => day.dayNo);
+  if (dayNumbers.some((number) => number < 1 || number > (days || 180)) || new Set(dayNumbers).size !== dayNumbers.length) errors.days = "Day numbers must be unique and fit within the selected tour duration.";
+  if (status === "saved" && days !== null && (itineraryDays.length !== days || dayNumbers.some((number, index) => number !== index + 1))) errors.days = "Add an itinerary entry for each selected tour day before saving.";
+  if (status === "saved" && itineraryDays.some((day) => ![day.destination, day.requirements, day.activities, day.travelDetails, day.additionalDetails, day.notes].some(Boolean))) errors.days = "Add at least one itinerary detail for every tour day before saving.";
+  const quotationsInput = Array.isArray(input.quotations) ? input.quotations : [];
+  if (input.quotations !== undefined && !Array.isArray(input.quotations)) errors.quotations = "Enter quotation rows as a list.";
+  if (quotationsInput.length > 100) errors.quotations = "A tour can contain at most 100 quotation rows.";
+  const quotations = quotationsInput.slice(0, 100).map((entry) => {
+    const source = entry && typeof entry === "object" ? entry : {}, persons = asInteger(source.persons, 1, 100000), costEntered = source.costPerPerson !== "" && source.costPerPerson !== null && source.costPerPerson !== undefined, costPerPersonPaise = costEntered ? moneyToPaise(source.costPerPerson) : null;
+    if (status === "saved" && persons === null) errors.quotations = "Enter a valid number of persons on each quotation row.";
+    if (status === "saved" && costPerPersonPaise === null) errors.quotations = "Enter a cost per person with up to two decimal places.";
+    return { persons: persons ?? 1, costPerPersonPaise, transportation: clean(source.transportation, 300) };
+  });
+  const hotelsInput = Array.isArray(input.hotels) ? input.hotels : [];
+  if (input.hotels !== undefined && !Array.isArray(input.hotels)) errors.hotels = "Enter hotel records as a list.";
+  if (hotelsInput.length > 100) errors.hotels = "A tour can contain at most 100 hotel records.";
+  const hotels = hotelsInput.slice(0, 100).map((entry) => {
+    const source = entry && typeof entry === "object" ? entry : {};
+    return { name: clean(source.name, 180), category: clean(source.category, 60), duration: clean(source.duration, 80), destination: clean(source.destination, 120) };
+  });
+  if (status === "saved" && hotels.some((hotel) => !hotel.name || !hotel.category || !hotel.duration || !hotel.destination)) errors.hotels = "Complete the hotel name, category, stay and destination before saving.";
+  const additionalNotes = clean(input.additionalNotes, 12000);
+  if (input.additionalNotes !== undefined && typeof input.additionalNotes !== "string") errors.additionalNotes = "Enter additional notes as text.";
+  return {
+    fields: { programName, tourName, startDate: input.startDate || "", duration: { days: days ?? 1, nights: nights ?? 0 }, destinations, travellers: travellers ?? 1, days: itineraryDays, quotations, hotels, additionalNotes, status },
+    errors,
+  };
+}

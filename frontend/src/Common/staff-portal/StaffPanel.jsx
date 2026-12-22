@@ -8,6 +8,7 @@ import ActivityHistory from "../ActivityHistory";
 import { createNotificationSound } from "../notificationSound";
 import JourneyBillingWorkspace from "../JourneyBillingWorkspace";
 import InvoiceDashboard from "../invoices/InvoiceDashboard";
+import ProgramWorkspace from "../programs/ProgramWorkspace";
 import { downloadVoucherFile, todayInIndia, voucherFile } from "../voucherClient";
 import { enquiryStatusLabels } from "../../../../shared/enquiries.js";
 import { attendanceStatuses } from "../../../../shared/staff.js";
@@ -24,6 +25,7 @@ export const staffSections = {
   "id-card": { label: "Download ID Card", title: "My ID Card", group: "My account", icon: "people" },
   attendance: { label: "My Attendance History", title: "My Attendance History", group: "My account", icon: "clock" },
   invoices: { label: "Billing / Invoice", title: "Billing / Invoice", group: "Journeys", icon: "archive" },
+  programs: { label: "Program Management", title: "Tour Programs", group: "Journeys", icon: "calendar" },
   "change-password": { label: "Change Password", title: "Change Password", group: "My account", icon: "people" },
 };
 const dateTime = (date) => new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(date));
@@ -145,11 +147,12 @@ function Workspace() {
   }
   if (checking) return <section className="admin-checking"><h1>Staff Panel</h1><p role="status">Checking your staff session…</p></section>;
   if (!staff) return <StaffLogin busy={busy} error={error} notice={notice} onLogin={login} />;
-  return <div className="admin-shell staff-shell"><PanelLayout staffPanel sections={staffSections} admin={staff} section={section} busy={busy} onNavigate={go} onLogout={logout} notifications={<StaffNotificationBell items={notifications} unread={unread} onOpen={(item) => go(item?.enquiryId ? "enquiries" : "notifications")} />}>
+  const visibleStaffSections = staff.programPermissions?.includes("view") ? staffSections : Object.fromEntries(Object.entries(staffSections).filter(([key]) => key !== "programs"));
+  return <div className="admin-shell staff-shell"><PanelLayout staffPanel sections={visibleStaffSections} admin={staff} section={section} busy={busy} onNavigate={go} onLogout={logout} notifications={<StaffNotificationBell items={notifications} unread={unread} onOpen={(item) => go(item?.enquiryId ? "enquiries" : "notifications")} />}>
     <div className="staff-session-strip"><span>Welcome, <strong>{staff.name}</strong> · {staff.employeeId}</span><span className={connected ? "staff-live is-connected" : "staff-live"}>{connected ? "Live updates connected" : "Refreshing automatically"}</span>{!soundReady && <button type="button" onClick={() => void notificationSound.current?.unlock()}>Enable notification sound</button>}</div>
     {error && <p className="staff-error" role="alert">{error}</p>}
     <PanelErrorBoundary key={section} onHome={() => go("enquiries")}>
-      {section === "enquiries" ? <Enquiries refresh={refresh} onUnauthorized={unauthorized} /> : section === "notifications" ? <Notifications refresh={refresh} onUnauthorized={unauthorized} onChanged={() => setRefresh((value) => value + 1)} onOpen={() => go("enquiries")} /> : section === "activity" ? <ActivityHistory apiBase="/staff" staff={staff} onUnauthorized={unauthorized} /> : ["vouchers", "voucher-history"].includes(section) ? <JourneyBillingWorkspace key={section} apiBase="/staff" initialCreate={section === "vouchers"} onUnauthorized={unauthorized} /> : section === "attendance" ? <Attendance refresh={refresh} onUnauthorized={unauthorized} /> : section === "id-card" ? <IdCard staff={staff} refresh={refresh} onUnauthorized={unauthorized} /> : section === "invoices" ? <InvoiceDashboard apiBase="/staff" onUnauthorized={unauthorized} /> : section === "change-password" ? <PasswordForm onUnauthorized={unauthorized} onChanged={(message) => { setStaff(null); setNotice(message); navigate("/staff/login", { replace: true }); }} /> : <div className="staff-portal staff-surface"><h1>Section not found</h1><button onClick={() => go("enquiries")}>Open enquiries</button></div>}
+      {section === "enquiries" ? <Enquiries refresh={refresh} onUnauthorized={unauthorized} /> : section === "notifications" ? <Notifications refresh={refresh} onUnauthorized={unauthorized} onChanged={() => setRefresh((value) => value + 1)} onOpen={() => go("enquiries")} /> : section === "activity" ? <ActivityHistory apiBase="/staff" staff={staff} onUnauthorized={unauthorized} /> : ["vouchers", "voucher-history"].includes(section) ? <JourneyBillingWorkspace key={section} apiBase="/staff" initialCreate={section === "vouchers"} onUnauthorized={unauthorized} /> : section === "attendance" ? <Attendance refresh={refresh} onUnauthorized={unauthorized} /> : section === "id-card" ? <IdCard staff={staff} refresh={refresh} onUnauthorized={unauthorized} /> : section === "invoices" ? <InvoiceDashboard apiBase="/staff" onUnauthorized={unauthorized} /> : section === "programs" && staff.programPermissions?.includes("view") ? <ProgramWorkspace apiBase="/staff" onUnauthorized={unauthorized} /> : section === "change-password" ? <PasswordForm onUnauthorized={unauthorized} onChanged={(message) => { setStaff(null); setNotice(message); navigate("/staff/login", { replace: true, state: { notice: message } }); }} /> : <div className="staff-portal staff-surface"><h1>{section === "programs" ? "Access restricted" : "Section not found"}</h1><p>{section === "programs" ? "Your Staff Login does not have permission to view tour programs." : "Choose a section from the workspace navigation."}</p><button onClick={() => go("enquiries")}>Open enquiries</button></div>}
     </PanelErrorBoundary>
     {toasts.length > 0 && <div className="staff-toast-shell" role="status" aria-live="polite" aria-label="New notifications">{toasts.map((item) => <NotificationToast key={item.id} item={item} dismiss={dismissToast} onOpen={() => go(item.enquiryId ? "enquiries" : "notifications")} />)}</div>}
   </PanelLayout></div>;

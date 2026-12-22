@@ -1,6 +1,6 @@
 export async function ensureStaffPortalModels(db) {
   const schema = { bsonType: "object", required: ["staffId", "employeeId", "username", "usernameKey", "passwordHash", "status", "authVersion", "version", "createdAt", "updatedAt"], properties: {
-    staffId: { bsonType: "objectId" }, employeeId: { bsonType: "string" }, username: { bsonType: "string", minLength: 3, maxLength: 32 }, usernameKey: { bsonType: "string" }, passwordHash: { bsonType: "string" }, status: { enum: ["active", "inactive"] }, canViewActivity: { bsonType: "bool" }, authVersion: { bsonType: ["int", "long", "double"], minimum: 1 }, version: { bsonType: ["int", "long", "double"], minimum: 1 }, createdAt: { bsonType: "date" }, updatedAt: { bsonType: "date" },
+    staffId: { bsonType: "objectId" }, employeeId: { bsonType: "string" }, username: { bsonType: "string", minLength: 3, maxLength: 32 }, usernameKey: { bsonType: "string" }, passwordHash: { bsonType: "string" }, status: { enum: ["active", "inactive"] }, canViewActivity: { bsonType: "bool" }, programPermissions: { bsonType: "array", items: { enum: ["view", "create", "edit", "delete", "export"] } }, authVersion: { bsonType: ["int", "long", "double"], minimum: 1 }, version: { bsonType: ["int", "long", "double"], minimum: 1 }, createdAt: { bsonType: "date" }, updatedAt: { bsonType: "date" },
   } };
   try { await db.createCollection("staff_accounts", { validator: { $jsonSchema: schema } }); }
   catch (error) { if (error.code !== 48) throw error; }

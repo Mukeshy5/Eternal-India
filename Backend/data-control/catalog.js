@@ -9,13 +9,14 @@ export const catalog = {
   vouchers: { label: "Journey Voucher History", collection: "journey_billing_vouchers", date: "voucherDate", stringDate: true, search: ["invoiceNumber", "guestName", "guestPhone"], fields: ["invoiceNumber", "guestName", "voucherDate", "mealPlan"], protected: true },
   attendance: { label: "Staff Attendance Report History", collection: "staff_attendance", date: "date", stringDate: true, search: ["status", "remarks", "leaveType"], fields: ["staffId", "date", "status", "checkIn", "checkOut", "workingMinutes"], protected: true },
   invoices: { label: "Bill / Invoice History", collection: "billing_invoices", date: "invoiceDate", stringDate: true, search: ["invoiceNumber", "clientName", "description"], fields: ["invoiceNumber", "clientName", "invoiceDate", "totalAmount", "invoiceType"], protected: true },
+  programs: { label: "Tour Program History", collection: "tour_programs", date: "createdAt", search: ["programId", "programName", "tourName", "destinations", "status"], fields: ["programId", "programName", "tourName", "startDate", "status", "createdAt", "updatedAt"], protected: true },
 };
 // Explicit business allowlist. Authentication, OAuth credentials and live sessions never leave MongoDB.
 export const businessCollections = [...new Set([
   ...Object.values(catalog).map(x => x.collection), "enquiry_history", "enquiry_deleted_submissions",
   "payment_webhook_events", "billing_counters", "invoice_requests", "journey_invoice_reservations",
   "hotels", "gst_rates", "office_addresses", "company_contacts", "staff", "staff_settings", "employment_letters",
-  "employment_letter_settings", "employment_letter_counters", "employment_letter_images",
+  "employment_letter_settings", "employment_letter_counters", "employment_letter_images", "tour_programs", "tour_program_counters", "tour_program_settings",
   "tour_promotions", "offer_images", "festival_decorations", "festival_schedules", "decoration_assets",
   "decoration_effects", "decoration_settings", "decoration_activity",
 ])];

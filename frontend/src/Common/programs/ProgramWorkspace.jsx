@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import { usePanelNavigationGuard } from "../panel/PanelNavigationContext";
+import { downloadProgram, programFile } from "./programClient";
+import "./programs.css";
+
+const newDay = (number) => ({ dayNo: number, title: `Day ${number}`, destination: "", requirements: "", activities: "", travelDetails: "", additionalDetails: "", notes: "" });
+const blank = (company) => ({ programName: "", tourName: "", startDate: "", duration: { days: 1, nights: 0 }, destinations: [], travellers: 2, days: [newDay(1)], quotations: [], hotels: [], additionalNotes: "", status: "draft", company });
+const dateTime = (value) => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value)) : "—";
+const rupees = (paise) => paise === null || paise === undefined ? "" : (Number(paise) / 100).toFixed(2);
+
+export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
+  const [data, setData] = useState(null), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [search, setSearch] = useState(""), [query, setQuery] = useState(""), [status, setStatus] = useState(""), [page, setPage] = useState(1), [refresh, setRefresh] = useState(0);
+  const [editing, setEditing] = useState(null), [form, setForm] = useState(null), [requestKey, setRequestKey] = useState(() => crypto.randomUUID()), [dirty, setDirty] = useState(false);
+  const [termsEditing, setTermsEditing] = useState(false), [termsDraft, setTermsDraft] = useState([]), [termsDirty, setTermsDirty] = useState(false);
+  const lock = useRef(false), active = useRef(null);
+  usePanelNavigationGuard(dirty || termsEditing && termsDirty, busy, "Your tour program or package terms have unsaved changes. Leave this page?");
+  const permissions = useMemo(() => new Set(data?.permissions || []), [data]);
+
+  const load = useCallback(async (signal) => {
+    setLoading(true); setError("");
+    try {
+      const result = await api(`${apiBase}/programs?${new URLSearchParams({ search: query, status, page: String(page) })}`, { signal });
+      if (!signal.aborted) setData(result);
+    } catch (failure) { if (!signal.aborted) { setError(failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } }
+    finally { if (!signal.aborted) setLoading(false); }
+  }, [apiBase, query, status, page, onUnauthorized]);
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load, refresh]);
+
+  function startNew() {
+    setForm(blank(data?.company || {})); setEditing(null); setRequestKey(crypto.randomUUID()); setDirty(true); setError(""); setNotice("");
+  }
+  function editProgram(program) {
+    setForm({ ...program, duration: { ...program.duration }, days: (program.days || []).map((day) => ({ ...day })), quotations: (program.quotations || []).map((row) => ({ ...row, costPerPerson: rupees(row.costPerPersonPaise) })), hotels: (program.hotels || []).map((row) => ({ ...row })) });
+    setEditing(program); setDirty(false); setError(""); setNotice("");
+  }
+  function cancelEdit() {
+    if (dirty && !window.confirm("Discard the unsaved tour program changes?")) return;
+    setForm(null); setEditing(null); setDirty(false); setError("");
+  }
+  function editTerms() {
+    setTermsDraft(structuredClone(data?.packageTerms?.sections || [])); setTermsEditing(true); setTermsDirty(false); setError(""); setNotice("");
+  }
+  function cancelTermsEdit() {
+    if (termsDirty && !window.confirm("Discard the unsaved package terms changes?")) return;
+    setTermsEditing(false); setTermsDirty(false); setError("");
+  }
+  function changeTermSection(sectionIndex, patch) {
+    setTermsDraft((current) => current.map((section, index) => index === sectionIndex ? { ...section, ...patch } : section)); setTermsDirty(true); setNotice("");
+  }
+  function changeTermItem(sectionIndex, itemIndex, html) {
+    setTermsDraft((current) => current.map((section, index) => index === sectionIndex ? { ...section, items: section.items.map((item, i) => i === itemIndex ? { ...item, html } : item) } : section)); setTermsDirty(true); setNotice("");
+  }
+  function addTermItem(sectionIndex) {
+    setTermsDraft((current) => current.map((section, index) => index === sectionIndex ? { ...section, items: [...section.items, { id: crypto.randomUUID(), html: "New package term" }] } : section)); setTermsDirty(true); setNotice("");
+  }
+  function removeTermItem(sectionIndex, itemIndex) {
+    const section = termsDraft[sectionIndex], item = section.items[itemIndex];
+    if (!window.confirm(`Delete this point from ${section.title}?`)) return;
+    setTermsDraft((current) => current.map((entry, index) => index === sectionIndex ? { ...entry, items: entry.items.filter((_, i) => i !== itemIndex) } : entry)); setTermsDirty(true); setNotice("");
+  }
+  async function saveTerms(reset = false) {
+    if (lock.current || !data?.packageTerms) return;
+    if (reset && !window.confirm("Restore the default package inclusions, exclusions and cancellation policy?")) return;
+    lock.current = true; setBusy(true); setError(""); setNotice("");
+    const controller = new AbortController(); active.current = controller;
+    try {
+      const result = await api(`${apiBase}/program-settings/package-terms`, { method: "PUT", body: JSON.stringify({ version: data.packageTerms.version, ...(reset ? { reset: true } : { sections: termsDraft }) }), signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setData((current) => current ? { ...current, packageTerms: result.packageTerms } : current);
+        setTermsDraft(result.packageTerms.sections); setTermsDirty(false); setTermsEditing(false);
+        setNotice(reset ? "Default package terms restored." : "Package terms saved. New tour programs will use this version.");
+      }
+    } catch (failure) { if (!controller.signal.aborted) { setError(failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } }
+    finally { lock.current = false; if (!controller.signal.aborted) setBusy(false); }
+  }
+  function change(field, value) { setForm((current) => ({ ...current, [field]: value })); setDirty(true); setNotice(""); }
+  function changeDay(index, field, value) { setForm((current) => ({ ...current, days: current.days.map((day, i) => i === index ? { ...day, [field]: value } : day) })); setDirty(true); setNotice(""); }
+  function addDay() {
+    setForm((current) => { const number = current.days.length + 1; return { ...current, duration: { ...current.duration, days: Math.max(current.duration.days, number) }, days: [...current.days, newDay(number)] }; }); setDirty(true);
+  }
+  function removeDay(index) {
+    const day = form.days[index];
+    if (!window.confirm(`Delete ${day.title || `Day ${day.dayNo}`} from this itinerary?`)) return;
+    setForm((current) => {
+      const days = current.days.filter((_, i) => i !== index).map((entry, i) => ({ ...entry, dayNo: i + 1 }));
+      return { ...current, duration: { ...current.duration, days: days.length, nights: Math.min(current.duration.nights, days.length) }, days };
+    }); setDirty(true);
+  }
+  function moveDay(index, direction) {
+    const target = index + direction; if (target < 0 || target >= form.days.length) return;
+    setForm((current) => { const days = [...current.days]; [days[index], days[target]] = [days[target], days[index]]; return { ...current, days: days.map((entry, i) => ({ ...entry, dayNo: i + 1 })) }; }); setDirty(true);
+  }
+  function addQuotation() { setForm((current) => ({ ...current, quotations: [...current.quotations, { persons: current.travellers, costPerPerson: "", transportation: "" }] })); setDirty(true); }
+  function changeQuotation(index, field, value) { setForm((current) => ({ ...current, quotations: current.quotations.map((row, i) => i === index ? { ...row, [field]: value } : row) })); setDirty(true); }
+  function addHotel() { setForm((current) => ({ ...current, hotels: [...current.hotels, { name: "", category: "", duration: "", destination: "" }] })); setDirty(true); }
+  function changeHotel(index, field, value) { setForm((current) => ({ ...current, hotels: current.hotels.map((row, i) => i === index ? { ...row, [field]: value } : row) })); setDirty(true); }
+  function removeQuotation(index) { if (window.confirm("Delete this quotation row?")) { setForm((current) => ({ ...current, quotations: current.quotations.filter((_, i) => i !== index) })); setDirty(true); } }
+  function removeHotel(index) { if (window.confirm("Delete this hotel record?")) { setForm((current) => ({ ...current, hotels: current.hotels.filter((_, i) => i !== index) })); setDirty(true); } }
+
+  async function save(nextStatus) {
+    if (lock.current || !form) return;
+    lock.current = true; setBusy(true); setError(""); setNotice("");
+    const controller = new AbortController(); active.current = controller;
+    const payload = { ...form, status: nextStatus, requestKey, version: editing?.version };
+    try {
+      const result = await api(`${apiBase}/programs${editing ? `/${editing._id}` : ""}`, { method: editing ? "PATCH" : "POST", body: JSON.stringify(payload), signal: controller.signal });
+      if (!controller.signal.aborted) {
+        const record = result.program;
+        if (!editing && !permissions.has("edit")) { setForm(null); setEditing(null); }
+        else { setEditing(record); setForm({ ...record, quotations: (record.quotations || []).map((row) => ({ ...row, costPerPerson: rupees(row.costPerPersonPaise) })) }); }
+        setRequestKey(record.requestKey || crypto.randomUUID()); setDirty(false); setNotice(nextStatus === "saved" ? "Tour program saved." : "Draft saved."); setRefresh((value) => value + 1);
+      }
+    } catch (failure) { if (!controller.signal.aborted) { setError(Object.values(failure.errors || {}).join(" ") || failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } }
+    finally { lock.current = false; if (!controller.signal.aborted) setBusy(false); }
+  }
+  async function remove(program) {
+    if (!window.confirm(`Delete tour program ${program.programId} (${program.programName})? This cannot be undone.`)) return;
+    setBusy(true); setError(""); setNotice(""); const controller = new AbortController(); active.current = controller;
+    try { await api(`${apiBase}/programs/${program._id}`, { method: "DELETE", body: JSON.stringify({ version: program.version }), signal: controller.signal }); if (!controller.signal.aborted) { setNotice("Tour program deleted."); setRefresh((value) => value + 1); } }
+    catch (failure) { if (!controller.signal.aborted) { setError(failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } }
+    finally { if (!controller.signal.aborted) setBusy(false); }
+  }
+  async function download(program) {
+    if (busy) return; setBusy(true); setError(""); setNotice(""); const controller = new AbortController(); active.current = controller;
+    try { const blob = await programFile(`${apiBase}/programs/${program._id}/pdf?download=true`, controller.signal); if (!controller.signal.aborted) { downloadProgram(blob, program.programId); setNotice("Itinerary PDF downloaded."); } }
+    catch (failure) { if (!controller.signal.aborted) { setError(failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } }
+    finally { if (!controller.signal.aborted) setBusy(false); }
+  }
+
+  useEffect(() => () => active.current?.abort(), []);
+  const company = form?.company || data?.company || {};
+  if (form) return <ProgramEditor form={form} setForm={setForm} company={company} currentPackageTerms={data?.packageTerms} editing={editing} busy={busy} error={error} notice={notice} dirty={dirty} permissions={permissions} onChange={change} onDayChange={changeDay} onAddDay={addDay} onRemoveDay={removeDay} onMoveDay={moveDay} onAddQuotation={addQuotation} onQuotationChange={changeQuotation} onRemoveQuotation={removeQuotation} onAddHotel={addHotel} onHotelChange={changeHotel} onRemoveHotel={removeHotel} onSave={save} onCancel={cancelEdit} />;
+  if (termsEditing) return <PackageTermsEditor sections={termsDraft} version={data?.packageTerms?.version} busy={busy} dirty={termsDirty} error={error} notice={notice} onSectionChange={changeTermSection} onItemChange={changeTermItem} onAddItem={addTermItem} onRemoveItem={removeTermItem} onSave={() => void saveTerms()} onReset={() => void saveTerms(true)} onCancel={cancelTermsEdit} />;
+  return <section className="programs-workspace">
+    <header className="programs-heading"><div><span className="programs-eyebrow">ETERNAL INDIA / OPERATIONS</span><h1>Tour Program Management</h1><p>Plan day-wise itineraries, accommodation and quotation options.</p></div><div className="program-heading-actions">{permissions.has("manageTerms") && <button type="button" disabled={busy || loading} onClick={editTerms}>Edit package terms</button>}{permissions.has("create") && <button className="program-primary" disabled={busy} onClick={startNew}>+ Create tour program</button>}</div></header>
+    {error && <p className="program-alert program-alert-error" role="alert">{error}</p>}{notice && <p className="program-alert program-alert-success" role="status">{notice}</p>}
+    <section className="program-company-strip"><img src="/logo.webp" alt={`${data?.company?.name || "Company"} logo`} /><div><span>Company details used on new itineraries</span><strong>{data?.company?.name || "Loading company profile…"}</strong><p>{[data?.company?.address, data?.company?.phone, data?.company?.email, data?.company?.website].filter(Boolean).join(" · ")}</p></div></section>
+    <section className="program-terms-summary"><div><span>PACKAGE TERMS</span><strong>Inclusions, exclusions and cancellation policy</strong><p>Version {data?.packageTerms?.version || "—"} · {data?.packageTerms?.sections?.reduce((total, section) => total + section.items.length, 0) || 0} points · Added to every new program PDF</p></div>{permissions.has("manageTerms") && <button type="button" disabled={busy || loading} onClick={editTerms}>Manage terms</button>}</section>
+    <section className="program-list-card"><div className="program-list-heading"><div><h2>Saved tour programs</h2><span>{data?.total ?? 0} programs</span></div><button type="button" disabled={loading || busy} onClick={() => setRefresh((value) => value + 1)}>Refresh</button></div>
+      <form className="program-filters" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); setPage(1); }}><label>Find a program<input type="search" value={search} placeholder="Program name, tour or destination" onChange={(event) => setSearch(event.target.value)} /></label><label>Status<select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option><option value="saved">Saved</option><option value="draft">Draft</option></select></label><button type="submit">Search</button></form>
+      {loading && <p className="program-loading" role="status">Loading tour programs…</p>}
+      <div className="program-table-wrap"><table className="program-table"><thead><tr><th>Program</th><th>Tour</th><th>Duration</th><th>Travellers</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{data?.programs.map((program) => <tr key={program._id}><td data-label="Program"><strong>{program.programName}</strong><small>{program.programId}</small></td><td data-label="Tour">{program.tourName}</td><td data-label="Duration">{program.duration.days} days / {program.duration.nights} nights</td><td data-label="Travellers">{program.travellers}</td><td data-label="Status"><span className={`program-status ${program.status}`}>{program.status}</span></td><td data-label="Updated">{dateTime(program.updatedAt)}</td><td data-label="Actions"><div className="program-row-actions">{permissions.has("export") && <button disabled={busy} onClick={() => void download(program)}>PDF</button>}{permissions.has("edit") && <button disabled={busy} onClick={() => editProgram(program)}>Edit</button>}{permissions.has("delete") && <button className="program-danger" disabled={busy} onClick={() => void remove(program)}>Delete</button>}</div></td></tr>)}</tbody></table></div>
+      {!loading && !data?.programs.length && <p className="program-empty">No tour programs match these filters.</p>}
+      <div className="program-pagination"><button disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {data?.page || page} of {data?.pages || 1}</span><button disabled={loading || page >= (data?.pages || 1)} onClick={() => setPage((value) => value + 1)}>Next</button></div>
+    </section>
+  </section>;
+}
+
+function ProgramEditor({ form, setForm, company, currentPackageTerms, editing, busy, error, notice, dirty, permissions, onChange, onDayChange, onAddDay, onRemoveDay, onMoveDay, onAddQuotation, onQuotationChange, onRemoveQuotation, onAddHotel, onHotelChange, onRemoveHotel, onSave, onCancel }) {
+  const canSave = permissions.has(editing ? "edit" : "create");
+  return <section className="programs-workspace program-editor">
+    <header className="programs-heading"><div><span className="programs-eyebrow">{editing ? `${editing.programId} / VERSION ${editing.version}` : "NEW TOUR PROGRAM"}</span><h1>{editing ? "Edit tour program" : "Create tour program"}</h1><p>{editing ? `Package terms version ${form.packageTerms?.version || "—"} is saved with this program.` : `Package terms version ${currentPackageTerms?.version || "—"} will be saved with this program and included in its PDF.`}</p></div><button type="button" disabled={busy} onClick={onCancel}>Back to programs</button></header>
+    {error && <p className="program-alert program-alert-error" role="alert">{error}</p>}{notice && <p className="program-alert program-alert-success" role="status">{notice}</p>}
+    <form onSubmit={(event) => event.preventDefault()}>
+      <section className="program-form-card program-company-details"><div className="program-card-heading"><div><span>COMPANY PROFILE</span><h2>Company details</h2></div><img src="/logo.webp" alt={`${company.name || "Company"} logo`} /></div><dl><div><dt>Company name</dt><dd>{company.name || "—"}</dd></div><div><dt>Address</dt><dd>{company.address || "—"}</dd></div><div><dt>Contact</dt><dd>{company.phone || "—"}</dd></div><div><dt>Email</dt><dd>{company.email || "—"}</dd></div><div><dt>Website</dt><dd>{company.website || "—"}</dd></div></dl></section>
+      <section className="program-form-card"><div className="program-card-heading"><div><span>PROGRAM OVERVIEW</span><h2>Tour information</h2></div></div><div className="program-form-grid"><label>Tour program name<input required maxLength={160} value={form.programName} onChange={(event) => onChange("programName", event.target.value)} /></label><label>Tour name<input required maxLength={160} value={form.tourName} onChange={(event) => onChange("tourName", event.target.value)} /></label><label>Tour starting date <small>(optional)</small><input type="date" value={form.startDate} onChange={(event) => onChange("startDate", event.target.value)} /></label><label>Total days<input type="number" min={Math.max(1, form.days.length)} max="180" value={form.duration.days} onChange={(event) => { const days = Number(event.target.value); if (Number.isInteger(days) && days >= form.days.length && days <= 180) { const itinerary = [...form.days]; while (itinerary.length < days) itinerary.push(newDay(itinerary.length + 1)); setForm((current) => ({ ...current, duration: { ...current.duration, days }, days: itinerary })); } }} /></label><label>Total nights<input type="number" min="0" max={form.duration.days} value={form.duration.nights} onChange={(event) => onChange("duration", { ...form.duration, nights: Number(event.target.value) })} /></label><label>Number of travellers<input type="number" min="1" max="100000" value={form.travellers} onChange={(event) => onChange("travellers", Number(event.target.value))} /></label></div></section>
+      <section className="program-form-card"><div className="program-card-heading"><div><span>DESTINATIONS</span><h2>Destinations</h2><p>Manage the overall route and day-specific stops.</p></div></div><div className="program-destination-list">{(form.destinations || []).map((destination, index) => <div className="program-destination-row" key={`destination-${index}`}><label>Tour destination {index + 1}<input maxLength={100} value={destination} placeholder="e.g. Jaipur" onChange={(event) => onChange("destinations", form.destinations.map((item, i) => i === index ? event.target.value : item))} /></label><button type="button" className="program-danger" disabled={busy} onClick={() => onChange("destinations", form.destinations.filter((_, i) => i !== index))}>Remove</button></div>)}<button type="button" disabled={busy || (form.destinations || []).length >= 30} onClick={() => onChange("destinations", [...(form.destinations || []), ""])}>+ Add destination</button></div><div className="program-section-rows"><h3>Day destinations</h3>{form.days.map((day, index) => <label className="program-day-field" key={`destination-day-${index}`}><span>Day {day.dayNo} destination</span><input maxLength={120} value={day.destination || ""} onChange={(event) => onDayChange(index, "destination", event.target.value)} /></label>)}</div></section>
+      <section className="program-form-card"><div className="program-card-heading"><div><span>TOUR ACTIVITIES</span><h2>Tour activities</h2><p>Add activities and sightseeing details for each tour day.</p></div></div><div className="program-section-rows">{form.days.map((day, index) => <article className="program-section-entry" key={`activity-day-${index}`}><h3>Day {day.dayNo}</h3><div className="program-form-grid"><label>Activities and sightseeing details<textarea rows="3" maxLength={4000} value={day.activities || ""} onChange={(event) => onDayChange(index, "activities", event.target.value)} /></label><label>Day-wise requirements<textarea rows="2" maxLength={3000} value={day.requirements || ""} onChange={(event) => onDayChange(index, "requirements", event.target.value)} /></label></div></article>)}</div></section>
+      <section className="program-form-card"><div className="program-card-heading"><div><span>TRAVEL DETAILS</span><h2>Travel details</h2><p>Include transportation, pickup, drop-off, transfers and other travel information.</p></div></div><div className="program-section-rows">{form.days.map((day, index) => <label className="program-day-field" key={`travel-day-${index}`}><span>Day {day.dayNo} travel details</span><textarea rows="3" maxLength={3000} value={day.travelDetails || ""} placeholder="Transportation, pickup and drop-off arrangements" onChange={(event) => onDayChange(index, "travelDetails", event.target.value)} /></label>)}</div></section>
+      <section className="program-form-card"><div className="program-card-heading"><div><span>ADDITIONAL DAY DETAILS</span><h2>Additional day details</h2><p>{form.days.length} of {form.duration.days} day entries</p></div><button type="button" disabled={busy || form.days.length >= 180} onClick={onAddDay}>+ Add extra day</button></div><div className="program-days">{form.days.map((day, index) => <article className="program-day-card" key={`${index}:${day.dayNo}`}><header><div><span>DAY {day.dayNo}</span><input aria-label={`Day ${day.dayNo} title`} maxLength={160} value={day.title || ""} onChange={(event) => onDayChange(index, "title", event.target.value)} /></div><div className="program-day-actions"><button type="button" title="Move earlier" aria-label={`Move ${day.title || `Day ${day.dayNo}`} earlier`} disabled={busy || index === 0} onClick={() => onMoveDay(index, -1)}>↑</button><button type="button" title="Move later" aria-label={`Move ${day.title || `Day ${day.dayNo}`} later`} disabled={busy || index === form.days.length - 1} onClick={() => onMoveDay(index, 1)}>↓</button><button type="button" className="program-danger" disabled={busy || form.days.length <= 1} onClick={() => onRemoveDay(index)}>Delete</button></div></header><div className="program-form-grid"><label>Additional details<textarea rows="2" maxLength={3000} value={day.additionalDetails || ""} onChange={(event) => onDayChange(index, "additionalDetails", event.target.value)} /></label><label>Day notes<textarea rows="2" maxLength={4000} value={day.notes || ""} onChange={(event) => onDayChange(index, "notes", event.target.value)} /></label></div></article>)}</div></section>
+      <section className="program-form-card"><div className="program-card-heading"><div><span>PRICING OPTIONS</span><h2>Quotation table</h2></div><button type="button" disabled={busy || form.quotations.length >= 100} onClick={onAddQuotation}>+ Add quotation row</button></div><div className="program-table-wrap"><table className="program-edit-table"><thead><tr><th>Number of persons</th><th>Cost per person (INR)</th><th>Transportation</th><th /></tr></thead><tbody>{form.quotations.map((row, index) => <tr key={index}><td><input type="number" min="1" max="100000" value={row.persons} onChange={(event) => onQuotationChange(index, "persons", Number(event.target.value))} /></td><td><input type="number" min="0" step="0.01" value={row.costPerPerson} onChange={(event) => onQuotationChange(index, "costPerPerson", event.target.value)} /></td><td><input maxLength={300} value={row.transportation} placeholder="Coach, train or flight" onChange={(event) => onQuotationChange(index, "transportation", event.target.value)} /></td><td><button type="button" className="program-danger" disabled={busy} onClick={() => onRemoveQuotation(index)}>Delete</button></td></tr>)}</tbody></table></div>{!form.quotations.length && <p className="program-empty">Add a quotation option when pricing is ready.</p>}</section>
+      <section className="program-form-card"><div className="program-card-heading"><div><span>ACCOMMODATION</span><h2>Hotel details</h2></div><button type="button" disabled={busy || form.hotels.length >= 100} onClick={onAddHotel}>+ Add hotel</button></div><div className="program-table-wrap"><table className="program-edit-table"><thead><tr><th>Hotel name</th><th>Category</th><th>Duration of stay</th><th>Destination</th><th /></tr></thead><tbody>{form.hotels.map((row, index) => <tr key={index}><td><input maxLength={180} value={row.name} onChange={(event) => onHotelChange(index, "name", event.target.value)} /></td><td><select value={row.category} onChange={(event) => onHotelChange(index, "category", event.target.value)}><option value="">Choose category</option>{["3 Star", "4 Star", "5 Star", "Luxury", "Other"].map((category) => <option key={category}>{category}</option>)}</select></td><td><input maxLength={80} value={row.duration} placeholder="2 nights" onChange={(event) => onHotelChange(index, "duration", event.target.value)} /></td><td><input maxLength={120} value={row.destination} onChange={(event) => onHotelChange(index, "destination", event.target.value)} /></td><td><button type="button" className="program-danger" disabled={busy} onClick={() => onRemoveHotel(index)}>Delete</button></td></tr>)}</tbody></table></div>{!form.hotels.length && <p className="program-empty">Add hotel arrangements for this tour.</p>}</section>
+      <section className="program-form-card"><div className="program-card-heading"><div><span>TRAVEL NOTES</span><h2>Additional notes and requirements</h2></div></div><label className="program-full-label">Additional notes<textarea rows="5" maxLength={12000} value={form.additionalNotes} onChange={(event) => onChange("additionalNotes", event.target.value)} placeholder="Include booking conditions, inclusions, exclusions or other tour requirements." /></label></section>
+      {editing?.history?.length > 0 && <section className="program-form-card"><div className="program-card-heading"><div><span>RECORD ACTIVITY</span><h2>Program edit history</h2></div></div><ol className="program-history">{[...editing.history].reverse().map((entry) => <li key={entry.version}><strong>Version {entry.version}</strong><span>{entry.action === "created" ? "Created" : "Updated"} as {entry.status}</span><small>{dateTime(entry.at)} · {entry.by?.name || entry.by?.email || "Team member"}</small></li>)}</ol></section>}
+      <footer className="program-editor-actions"><span>{dirty ? "Unsaved changes" : editing ? `Last updated ${dateTime(editing.updatedAt)}` : "Changes are saved only when you choose an action."}</span><div><button type="button" disabled={busy || !canSave} onClick={() => onSave("draft")}>{busy ? "Saving…" : "Save draft"}</button><button type="button" className="program-primary" disabled={busy || !canSave} onClick={() => onSave("saved")}>{busy ? "Saving…" : "Save program"}</button></div></footer>
+    </form>
+  </section>;
+}
+
+function cleanTermsMarkup(markup) {
+  const parsed = new DOMParser().parseFromString(String(markup || ""), "text/html");
+  const allowed = new Set(["b", "strong", "i", "em", "u", "br"]);
+  const escape = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const render = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return escape(node.nodeValue || "");
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const tag = node.tagName.toLowerCase(), children = [...node.childNodes].map(render).join("");
+    if (tag === "br") return "<br>";
+    if (tag === "p" || tag === "div") return `${children}<br>`;
+    return allowed.has(tag) ? `<${tag}>${children}</${tag}>` : children;
+  };
+  return [...parsed.body.childNodes].map(render).join("").replace(/(?:<br>)+$/g, "").slice(0, 1600);
+}
+
+function RichTextField({ value, onChange, disabled, label }) {
+  const editor = useRef(null);
+  useEffect(() => {
+    if (editor.current && document.activeElement !== editor.current) {
+      const safe = cleanTermsMarkup(value);
+      if (editor.current.innerHTML !== safe) editor.current.innerHTML = safe;
+    }
+  }, [value]);
+  function format(command) {
+    if (!editor.current || disabled) return;
+    editor.current.focus();
+    document.execCommand(command, false);
+    const safe = cleanTermsMarkup(editor.current.innerHTML);
+    if (editor.current.innerHTML !== safe) editor.current.innerHTML = safe;
+    onChange(safe);
+  }
+  function input(event) {
+    const raw = event.currentTarget.innerHTML, safe = cleanTermsMarkup(raw);
+    if (raw !== safe) event.currentTarget.innerHTML = safe;
+    onChange(safe);
+  }
+  return <div className="program-rich-field">
+    <div className="program-rich-toolbar" role="toolbar" aria-label={`${label} formatting`}>
+      <button type="button" disabled={disabled} aria-label="Bold" title="Bold" onMouseDown={(event) => event.preventDefault()} onClick={() => format("bold")}><strong>B</strong></button>
+      <button type="button" disabled={disabled} aria-label="Italic" title="Italic" onMouseDown={(event) => event.preventDefault()} onClick={() => format("italic")}><em>I</em></button>
+      <button type="button" disabled={disabled} aria-label="Underline" title="Underline" onMouseDown={(event) => event.preventDefault()} onClick={() => format("underline")}><u>U</u></button>
+    </div>
+    <div ref={editor} className="program-rich-editor" role="textbox" aria-label={label} aria-multiline="true" contentEditable={!disabled} suppressContentEditableWarning dangerouslySetInnerHTML={{ __html: cleanTermsMarkup(value) }} onInput={input} />
+  </div>;
+}
+
+function PackageTermsEditor({ sections, version, busy, dirty, error, notice, onSectionChange, onItemChange, onAddItem, onRemoveItem, onSave, onReset, onCancel }) {
+  return <section className="programs-workspace program-terms-editor">
+    <header className="programs-heading"><div><span className="programs-eyebrow">DOCUMENT SETTINGS / VERSION {version || "—"}</span><h1>Package terms and conditions</h1><p>These terms are added after all itinerary, pricing and hotel details in each new program PDF.</p></div><button type="button" disabled={busy} onClick={onCancel}>Back to programs</button></header>
+    {error && <p className="program-alert program-alert-error" role="alert">{error}</p>}{notice && <p className="program-alert program-alert-success" role="status">{notice}</p>}
+    <p className="program-terms-note">Changes apply to programs created after saving. Existing saved programs keep their own terms.</p>
+    {sections.map((section, sectionIndex) => <section className="program-form-card program-terms-section" key={section.key}>
+      <div className="program-card-heading"><div><span>FINAL DOCUMENT SECTION {sectionIndex + 1}</span><h2>{section.key === "inclusions" ? "Package inclusions" : section.key === "exclusions" ? "Exclusions" : "Cancellation policy"}</h2></div><button type="button" disabled={busy || section.items.length >= 100} onClick={() => onAddItem(sectionIndex)}>+ Add point</button></div>
+      <label className="program-terms-title">Section heading<input maxLength={100} value={section.title} onChange={(event) => onSectionChange(sectionIndex, { title: event.target.value })} /></label>
+      <ol className="program-terms-list">{section.items.map((item, itemIndex) => <li key={item.id}>
+        <span className="program-terms-number">{itemIndex + 1}</span>
+        <RichTextField value={item.html} onChange={(html) => onItemChange(sectionIndex, itemIndex, html)} disabled={busy} label={`${section.title} point ${itemIndex + 1}`} />
+        <button type="button" className="program-danger" disabled={busy} onClick={() => onRemoveItem(sectionIndex, itemIndex)}>Delete</button>
+      </li>)}</ol>
+      {!section.items.length && <p className="program-empty">No points in this section. Add a point to include text in new program PDFs.</p>}
+    </section>)}
+    <footer className="program-editor-actions"><span>{dirty ? "Unsaved package terms" : "Saved terms are versioned with each new program."}</span><div><button type="button" disabled={busy} onClick={onReset}>Reset to Default</button><button type="button" className="program-primary" disabled={busy || !dirty} onClick={onSave}>{busy ? "Saving…" : "Save terms"}</button></div></footer>
+  </section>;
+}

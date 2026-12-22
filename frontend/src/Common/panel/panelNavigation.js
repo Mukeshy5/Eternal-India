@@ -18,6 +18,7 @@ export const panelSections = {
   contacts: { label: "Add Contact", title: "Company Contact Numbers", group: "Operations", icon: "phone" },
   vouchers: { label: "Journey Voucher", title: "Journey Vouchers", group: "Operations", icon: "calendar" },
   "voucher-history": { label: "Journey Voucher History", title: "Journey Voucher History", group: "Operations", icon: "archive" },
+  programs: { label: "Program Management", title: "Tour Programs", group: "Operations", icon: "calendar", technicalPermission: "dashboard" },
   accounts: { label: "Panel accounts", title: "Panel Accounts", group: "Administration", icon: "people", adminOnly: true },
   security: { label: "Profile & security", title: "Profile & Security", group: "Account", icon: "people", technical: true },
   promotions: { label: "Tour amounts & offers", title: "Tour Pricing & Offers", group: "Website", icon: "spark", technical: true },
