@@ -85,13 +85,6 @@
 .program-terms-preview-sections li { padding-left: 2px; overflow-wrap: anywhere; }
 .program-terms-preview-sections strong, .program-terms-preview-sections b { color: #214c3b; }
 .program-days { display: grid; gap: 12px; }
-.program-destination-list, .program-section-rows { display: grid; gap: 12px; }
-.program-destination-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 9px; }
-.program-destination-row > label, .program-day-field { display: grid; gap: 6px; color: #526b60; font-size: 11px; font-weight: 650; }
-.program-section-rows > h3 { margin: 4px 0 0; color: #426354; font-size: 12px; }
-.program-day-field { padding: 12px; border: 1px solid #e5ebe5; border-radius: 9px; background: #fcfdfc; }
-.program-section-entry { padding: 13px; border: 1px solid #e5ebe5; border-radius: 9px; background: #fcfdfc; }
-.program-section-entry h3 { margin: 0 0 11px; color: #426354; font-size: 12px; }
 .program-day-card { padding: 15px; border: 1px solid #dfe8e0; border-radius: 11px; background: #fbfcfb; }
 .program-day-card > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 13px; }
 .program-day-card > header > div:first-child { display: grid; width: min(440px, 70%); gap: 5px; }
@@ -136,8 +129,6 @@
   .program-day-card { padding: 11px; }
   .program-day-card > header { flex-direction: column; }
   .program-day-card > header > div:first-child { width: 100%; }
-  .program-destination-row { grid-template-columns: 1fr; }
-  .program-destination-row > button { justify-self: end; }
   .program-editor-actions { align-items: stretch; flex-direction: column; }
   .program-editor-actions > div { display: grid; grid-template-columns: 1fr 1fr; }
   .program-editor-actions > div button { width: 100%; }

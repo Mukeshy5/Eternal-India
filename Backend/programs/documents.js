@@ -28,6 +28,28 @@ function addFacts(doc, facts) {
   }
 }
 
+function addRequirementPoints(doc, value) {
+  const points = String(value || "").split(/\r?\n/).map((point) => point.trim().replace(/^(?:[-*•]|\d+[.)])\s*/, "")).filter(Boolean);
+  for (const point of points) {
+    const fontSize = 8.5, width = contentWidth - 31;
+    const height = doc.heightOfString(point, { width, font: "Program", fontSize, lineGap: 1.5 });
+    let y = doc.y, panelHeight = height + 12;
+    if (y + panelHeight > pageHeight - bottom) {
+      doc.addPage();
+      y = doc.y;
+    }
+    if (panelHeight > pageHeight - bottom - y) {
+      doc.font("Program").fontSize(fontSize).fillColor(ink).text(`•  ${point}`, left + 6, { width: contentWidth - 12, lineGap: 1.5 });
+      doc.moveDown(0.3);
+      continue;
+    }
+    doc.roundedRect(left, y, contentWidth, panelHeight, 5).fillAndStroke(pale, line);
+    doc.circle(left + 12, y + 11, 2.2).fill(green);
+    doc.font("Program").fontSize(fontSize).fillColor(ink).text(point, left + 23, y + 5, { width, lineGap: 1.5 });
+    doc.y = y + panelHeight + 4;
+  }
+}
+
 function decodeHtml(value) {
   return value
     .replace(/&nbsp;|&#160;/gi, " ")
@@ -165,10 +187,14 @@ export function tourProgramPdf(program) {
         ["Program reference", program.programId],
         ["Status", program.status === "saved" ? "Saved" : "Draft"],
       ]);
-      addHeading(doc, "Day-wise itinerary");
+      addHeading(doc, "Day-by-day itinerary");
       for (const day of program.days || []) {
-        addHeading(doc, `${day.title || `Day ${day.dayNo}`}  ·  ${day.destination || "Destination to be confirmed"}`);
-        addFacts(doc, [["Requirements", day.requirements], ["Activities", day.activities], ["Travel details", day.travelDetails], ["Additional details", day.additionalDetails], ["Notes", day.notes]].filter(([, value]) => value));
+        const title = day.title && day.title !== `Day ${day.dayNo}` ? ` · ${day.title}` : "";
+        addHeading(doc, `Day ${day.dayNo}${title}`, day.destination ? `Destination: ${day.destination}` : "Destination to be confirmed");
+        if (day.requirements) {
+          addHeading(doc, "Day-wise requirements");
+          addRequirementPoints(doc, day.requirements);
+        }
       }
       addHeading(doc, "Quotation options");
       drawTable(doc, ["Persons", "Cost per person", "Transportation"], (program.quotations || []).map((row) => [row.persons, money(row.costPerPersonPaise), row.transportation || "—"]), [100, 150, contentWidth - 250], new Set([0, 1]));
