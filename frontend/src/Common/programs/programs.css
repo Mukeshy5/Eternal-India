@@ -76,6 +76,14 @@
 .program-rich-editor:focus { box-shadow: inset 0 0 0 2px #2c765a33; }
 .program-rich-editor:empty::before { content: "Enter a package term…"; color: #96a19a; }
 .program-terms-list > li > .program-danger { min-height: 32px; }
+.program-package-terms-preview .program-card-heading { align-items: center; }
+.program-terms-version { flex: 0 0 auto; padding: 5px 9px; border-radius: 20px; color: #35664b; background: #edf5ef; font-size: 10px; font-weight: 700; }
+.program-terms-preview-sections { display: grid; gap: 16px; }
+.program-terms-preview-sections > section { padding: 13px 15px; border: 1px solid #e4ebe5; border-radius: 10px; background: #fbfcfb; }
+.program-terms-preview-sections h3 { margin: 0 0 8px; color: #28664f; font-size: 12px; letter-spacing: .04em; }
+.program-terms-preview-sections ol { display: grid; gap: 5px; margin: 0; padding-left: 23px; color: #40594e; font-size: 11px; line-height: 1.55; }
+.program-terms-preview-sections li { padding-left: 2px; overflow-wrap: anywhere; }
+.program-terms-preview-sections strong, .program-terms-preview-sections b { color: #214c3b; }
 .program-days { display: grid; gap: 12px; }
 .program-destination-list, .program-section-rows { display: grid; gap: 12px; }
 .program-destination-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 9px; }
