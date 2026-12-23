@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { letterCompany } from "../../shared/employmentLetters.js";
 import { technicalAccess } from "../festivals/permissions.js";
 import { authenticateStaff, staffCookie } from "../staff-portal/auth.js";
-import { programCollection, programSettingsCollection } from "./models.js";
+import { itineraryCollection, programCollection, programSettingsCollection } from "./models.js";
 import { validateProgram } from "./validation.js";
 import { defaultPackageTerms, normalizePackageTerms } from "./terms.js";
 import { tourProgramPdf } from "./documents.js";
@@ -33,6 +33,18 @@ const publicRecord = (record, includeWatermarkImage = false) => {
 const projection = { ...excluded, watermarkImage: 0 };
 const detailProjection = { ...excluded };
 const searchPattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const cleanText = (value, max) => typeof value === "string" ? value.trim().replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").slice(0, max) : "";
+const itineraryKey = (value) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+const parseItinerary = (body) => {
+  const from = cleanText(body?.from, 120), to = cleanText(body?.to, 120), message = cleanText(body?.message, 5000);
+  if (!from || !to || !message) return null;
+  return { from, to, message, fromKey: itineraryKey(from), toKey: itineraryKey(to), messageKey: itineraryKey(message) };
+};
+const publicItinerary = (record) => {
+  if (!record) return record;
+  const { fromKey: _fromKey, toKey: _toKey, messageKey: _messageKey, ...publicRecord } = record;
+  return publicRecord;
+};
 const actorFor = (req) => req.staffAccount
   ? { type: "staff", id: req.staffAccount._id.toString(), staffId: req.employee._id.toString(), name: req.employee.name, employeeId: req.employee.employeeId }
   : { type: req.originalUrl.startsWith("/api/technical/") ? "technical" : "admin", id: req.admin._id.toString(), name: req.admin.name || req.admin.email, email: req.admin.email };
@@ -62,7 +74,7 @@ async function normalizeWatermark(dataUrl) {
 }
 
 export function registerProgramRoutes({ app, management, db, requireAdmin, config, dataControl }) {
-  const programs = db.collection(programCollection), settings = db.collection(programSettingsCollection), router = Router();
+  const programs = db.collection(programCollection), settings = db.collection(programSettingsCollection), itineraries = db.collection(itineraryCollection), router = Router();
   const pdfLimit = rateLimit({ windowMs: 60000, limit: 30, keyGenerator: (req) => req.staffAccount?._id?.toString() || req.admin?._id?.toString() || "tour-program-unknown-account", standardHeaders: "draft-8", legacyHeaders: false, message: { message: "Too many itinerary PDF requests. Please wait a minute and try again." } });
   const companyLogo = async () => {
     const path = fileURLToPath(new URL("../../frontend/public/logo.webp", import.meta.url));
@@ -141,6 +153,72 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     const id = validId(req.params.id), record = id && await programs.findOne({ _id: id }, { projection: detailProjection });
     if (!record) return res.status(404).json({ message: "Tour program not found." });
     res.set("Cache-Control", "private, no-store").json({ program: publicRecord(record, true) });
+  }
+  async function listItineraries(req, res) {
+    const from = typeof req.query.from === "string" ? itineraryKey(req.query.from).slice(0, 120) : "";
+    const to = typeof req.query.to === "string" ? itineraryKey(req.query.to).slice(0, 120) : "";
+    const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
+    const filter = {
+      ...(from ? { fromKey: from } : {}),
+      ...(to ? { toKey: to } : {}),
+      ...(search ? { $or: ["from", "to", "message"].map((key) => ({ [key]: { $regex: searchPattern(search), $options: "i" } })) } : {}),
+    };
+    const records = await itineraries.find(filter).sort({ fromKey: 1, toKey: 1, updatedAt: -1, _id: -1 }).toArray();
+    res.set("Cache-Control", "private, no-store").json({ itineraries: records.map(publicItinerary), total: records.length });
+  }
+  async function createItinerary(req, res) {
+    const fields = parseItinerary(req.body);
+    if (!fields) return res.status(400).json({ message: "Enter a starting location, destination and itinerary message." });
+    const now = new Date(), actor = actorFor(req), record = { ...fields, version: 1, createdAt: now, updatedAt: now, createdBy: actor, updatedBy: actor };
+    try {
+      const result = await itineraries.insertOne(record);
+      res.status(201).json({ itinerary: publicItinerary({ ...record, _id: result.insertedId }) });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      res.status(409).json({ message: "This itinerary message already exists for the same route." });
+    }
+  }
+  async function updateItinerary(req, res) {
+    const id = validId(req.params.id);
+    if (!id) return res.status(400).json({ message: "Choose a valid saved itinerary." });
+    if (!Number.isInteger(req.body?.version) || req.body.version < 1) return res.status(400).json({ message: "Refresh this itinerary before saving your changes." });
+    const fields = parseItinerary(req.body);
+    if (!fields) return res.status(400).json({ message: "Enter a starting location, destination and itinerary message." });
+    const current = await itineraries.findOne({ _id: id }, { projection: { version: 1 } });
+    if (!current) return res.status(404).json({ message: "Saved itinerary not found." });
+    if (current.version !== req.body.version) return res.status(409).json({ message: "This itinerary changed. Refresh it before saving." });
+    const now = new Date(), actor = actorFor(req);
+    try {
+      const saved = await itineraries.findOneAndUpdate(
+        { _id: id, version: current.version },
+        { $set: { ...fields, updatedAt: now, updatedBy: actor }, $inc: { version: 1 } },
+        { returnDocument: "after" },
+      );
+      if (!saved) return res.status(409).json({ message: "This itinerary changed. Refresh it before saving." });
+      res.json({ itinerary: publicItinerary(saved) });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      res.status(409).json({ message: "This itinerary message already exists for the same route." });
+    }
+  }
+  async function removeItinerary(req, res) {
+    const id = validId(req.params.id);
+    if (!id || !Number.isInteger(req.body?.version) || req.body.version < 1) return res.status(400).json({ message: "Choose a saved itinerary and its current version." });
+    if (req.staffAccount && dataControl) {
+      return dataControl.withQueuedLock(async (check) => {
+        const current = await itineraries.findOne({ _id: id }, { projection: { version: 1 } });
+        if (!current) return res.status(404).json({ message: "Saved itinerary not found." });
+        if (current.version !== req.body.version) return res.status(409).json({ message: "This itinerary changed or was deleted. Refresh the list before deleting." });
+        await dataControl.createBackup({ actor: { _id: req.staffAccount._id.toString() }, reason: "before-manual-delete", check });
+        await check();
+        const result = await itineraries.deleteOne({ _id: id, version: req.body.version });
+        if (!result.deletedCount) return res.status(409).json({ message: "This itinerary changed or was deleted. Refresh the list before deleting." });
+        return res.sendStatus(204);
+      });
+    }
+    const result = await itineraries.deleteOne({ _id: id, version: req.body.version });
+    if (!result.deletedCount) return res.status(409).json({ message: "This itinerary changed or was deleted. Refresh the list before deleting." });
+    res.sendStatus(204);
   }
   async function create(req, res) {
     if (!validKey(req.body?.requestKey)) return res.status(400).json({ message: "Reopen the tour program editor and try again." });
@@ -223,6 +301,10 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
   }
   const registerRoutes = (target, guard) => {
     target.get("/programs", ...guard("view"), list);
+    target.get("/itineraries", ...guard("view"), listItineraries);
+    target.post("/itineraries", ...guard("create"), createItinerary);
+    target.patch("/itineraries/:id", ...guard("edit"), updateItinerary);
+    target.delete("/itineraries/:id", ...guard("delete"), removeItinerary);
     target.get("/program-settings/package-terms", ...guard("view"), getPackageTerms);
     target.put("/program-settings/package-terms", ...guard("settings"), updatePackageTerms);
     target.get("/programs/:id", ...guard("view"), detail);

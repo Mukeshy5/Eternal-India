@@ -115,6 +115,29 @@
 .program-day-card > header > div:first-child > span { color: #488166; font-size: 9px; font-weight: 750; letter-spacing: .1em; }
 .program-day-actions { display: flex; gap: 5px; }
 .program-day-actions button { min-height: 31px; padding: 5px 9px; }
+.program-day-date { display: grid; grid-template-columns: auto minmax(150px, 220px); align-items: center; gap: 10px; color: #66786e; font-size: 10px; font-weight: 600; }
+.program-requirements-block { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.program-day-requirements { display: grid; align-content: start; gap: 6px; color: #526b60; font-size: 11px; font-weight: 650; }
+.program-day-filter { display: grid; gap: 9px; padding-top: 10px; border-top: 1px solid #e3ebe4; }
+.program-day-filter-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.program-day-filter-heading strong { color: #426452; font-size: 10px; }
+.program-day-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.program-day-filter-fields > label, .program-day-itinerary-picker { display: grid; align-content: start; gap: 5px; color: #63786c; font-size: 10px; font-weight: 600; }
+.program-day-itinerary-picker { display: grid; gap: 6px; color: #526b60; font-size: 11px; font-weight: 650; }
+.program-itinerary-form > label { display: grid; gap: 6px; color: #526b60; font-size: 11px; font-weight: 650; }
+.program-itinerary-hint { margin: 0; color: #74837a; font-size: 11px; }
+.program-itinerary-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.program-itinerary-form .program-itinerary-message, .program-itinerary-form-actions { grid-column: 1 / -1; }
+.program-itinerary-form-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.program-itinerary-form-actions > span { color: #74837a; font-size: 11px; }
+.program-itinerary-new { margin-bottom: 14px; }
+.program-itinerary-search { display: grid; max-width: 420px; gap: 5px; margin-bottom: 12px; color: #5d7167; font-size: 11px; font-weight: 650; }
+.program-itinerary-list { display: grid; gap: 9px; }
+.program-itinerary-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 13px; border: 1px solid #e3ebe4; border-radius: 10px; background: #fcfdfc; }
+.program-itinerary-route { min-width: 0; }
+.program-itinerary-route > strong { color: #244c3d; font-size: 13px; }
+.program-itinerary-route > strong span { color: #71907c; padding: 0 4px; }
+.program-itinerary-route > p { margin: 6px 0 0; color: #566d61; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .program-edit-table { min-width: 640px; }
 .program-edit-table input, .program-edit-table select { min-width: 108px; }
 .program-full-label { width: 100%; }
@@ -153,6 +176,15 @@
   .program-terms-list > li > .program-danger { grid-column: 2; justify-self: end; }
   .program-day-card { padding: 11px; }
   .program-day-card > header { flex-direction: column; }
+  .program-day-date { grid-template-columns: 1fr; gap: 4px; }
+  .program-day-filter-heading, .program-itinerary-row { align-items: stretch; flex-direction: column; }
+  .program-day-filter-fields { grid-template-columns: 1fr; }
+  .program-itinerary-form { grid-template-columns: 1fr; }
+  .program-itinerary-form .program-itinerary-message, .program-itinerary-form-actions { grid-column: auto; }
+  .program-itinerary-form-actions { align-items: stretch; flex-direction: column; }
+  .program-itinerary-form-actions button { width: 100%; }
+  .program-itinerary-row .program-row-actions { width: 100%; }
+  .program-itinerary-row .program-row-actions button { flex: 1; }
   .program-day-card > header > div:first-child { width: 100%; }
   .program-editor-actions { align-items: stretch; flex-direction: column; }
   .program-editor-actions > div { display: grid; grid-template-columns: 1fr 1fr; }

@@ -18,7 +18,10 @@ function addHeading(doc, title, note = "") {
 function addDayHeading(doc, day) {
   const title = day.title && day.title !== `Day ${day.dayNo}` ? day.title : "";
   const destination = String(day.destination || "").trim();
-  const heading = [`Day ${day.dayNo}`, title].filter(Boolean).join(" · ");
+  const dayDate = day.date && /^\d{4}-\d{2}-\d{2}$/.test(day.date)
+    ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(`${day.date}T12:00:00+05:30`))
+    : "";
+  const heading = [`Day ${day.dayNo}${dayDate ? ` – ${dayDate}` : ""}`, title].filter(Boolean).join(" · ");
   const fullHeading = [heading, destination].filter(Boolean).join(" · ");
   const height = doc.heightOfString(fullHeading, { width: contentWidth, font: "Program-Bold", fontSize: 14 });
   if (doc.y + height + 20 > pageHeight - bottom) doc.addPage();
@@ -242,8 +245,12 @@ export function tourProgramPdf(program) {
       addHeading(doc, "Day-by-day itinerary");
       for (const day of program.days || []) {
         addDayHeading(doc, day);
-        if (day.requirements) {
-          addRequirementParagraph(doc, day.requirements, day.requirementsColor || ink);
+        const requirements = typeof day.requirements === "string" ? day.requirements.trim() : "";
+        const itineraryMessage = typeof day.itinerary?.message === "string" ? day.itinerary.message.trim() : "";
+        const additionalDetails = typeof day.itinerary?.additionalDetails === "string" ? day.itinerary.additionalDetails.trim() : "";
+        const dayText = [requirements, ...(itineraryMessage && !requirements.includes(itineraryMessage) ? [itineraryMessage] : []), ...(additionalDetails && !requirements.includes(additionalDetails) ? [additionalDetails] : [])].filter(Boolean).join("\n\n");
+        if (dayText) {
+          addRequirementParagraph(doc, dayText, day.requirementsColor || ink);
         }
       }
       addHeading(doc, "Total package cost");

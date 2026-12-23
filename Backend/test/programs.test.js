@@ -43,6 +43,16 @@ test("tour program validation and PDF pagination", async () => {
   assert.equal(valid.fields.showCompanyHeader, true, "legacy callers keep the existing branded PDF behavior");
   assert.equal(valid.fields.watermarkOpacity, 20);
   assert.equal(valid.fields.watermarkImage, "");
+  const templateId = new ObjectId().toString();
+  const datedDay = validateProgram({ ...programInput(), days: [{ ...day(1), date: "2027-02-15", itineraryFrom: "Delhi", itineraryTo: "Agra", itinerary: { itineraryId: templateId, from: "Delhi", to: "Agra", message: "Visit the Taj Mahal.", additionalDetails: "Guide arranged." } }, day(2)] });
+  assert.deepEqual(datedDay.errors, {});
+  assert.equal(datedDay.fields.days[0].date, "2027-02-15");
+  assert.equal(datedDay.fields.days[0].itinerary.itineraryId, templateId);
+  assert.equal(datedDay.fields.days[0].itinerary.message, "Visit the Taj Mahal.");
+  const savedWithTemplate = validateProgram({ ...programInput(), status: "saved", days: [{ dayNo: 1, itinerary: { itineraryId: templateId, from: "Delhi", to: "Agra", message: "Visit the Taj Mahal." } }, day(2)] });
+  assert.deepEqual(savedWithTemplate.errors, {}, "a selected reusable message counts as day itinerary content");
+  assert.ok(validateProgram({ ...programInput(), days: [{ ...day(1), itinerary: { itineraryId: "invalid", from: "Delhi", to: "Agra", message: "Visit the Taj Mahal." } }, day(2)] }).errors.days, "saved itinerary references must be valid identifiers");
+  assert.ok(validateProgram({ ...programInput(), days: [{ ...day(1), date: "2027-02-30" }, day(2)] }).errors.days, "invalid day dates are rejected");
   const pdfOptions = validateProgram({ ...programInput(), showCompanyHeader: false, watermarkImage: "data:image/png;base64,aGVsbG8=", watermarkOpacity: 45 });
   assert.deepEqual(pdfOptions.errors, {});
   assert.equal(pdfOptions.fields.showCompanyHeader, false);
@@ -104,6 +114,9 @@ test("tour programs use isolated storage, existing panel auth, staff grants, his
     assert.ok(companyData.company.name); assert.equal(companyData.company.logoBytes, undefined);
     assert.deepEqual(companyData.packageTerms.sections.map((section) => section.items.length), [10, 7, 6], "the default inclusion, exclusion and cancellation points load automatically");
     assert.deepEqual(companyData.permissions, ["view", "create", "edit", "delete", "export", "manageTerms"]);
+    assert.equal((await request("/admin/itineraries", { sessionCookie: ownerCookie })).status, 200);
+    assert.equal((await request("/technical/itineraries", { sessionCookie: viewerCookie })).status, 200, "Technical dashboard access can use saved itineraries");
+    assert.equal((await request("/technical/itineraries", { method: "POST", body: { from: "Delhi", to: "Agra", message: "Visit the Taj Mahal." }, sessionCookie: viewerCookie })).status, 403, "Technical dashboard access cannot change saved itineraries");
     assert.equal((await request("/technical/programs", { sessionCookie: viewerCookie })).status, 200);
     assert.equal((await request("/technical/programs", { method: "POST", body: programInput(), sessionCookie: viewerCookie })).status, 403);
     assert.equal((await request("/admin/programs", { sessionCookie: viewerCookie })).status, 403, "Technical accounts do not gain Admin Panel access");
@@ -118,14 +131,32 @@ test("tour programs use isolated storage, existing panel auth, staff grants, his
     assert.equal(savedTerms.version, 2); assert.equal(savedTerms.sections[0].title, "WHAT IS INCLUDED");
     assert.equal(savedTerms.sections[0].items[0].html, "<strong>Premium boutique accommodation</strong>", "editable formatting is retained while unsafe HTML is removed");
 
+    const incompleteItinerary = await request("/admin/itineraries", { method: "POST", body: { from: "Delhi", to: "Agra", message: " " }, sessionCookie: ownerCookie });
+    assert.equal(incompleteItinerary.status, 400, "incomplete reusable itinerary records are rejected");
+    const itineraryResponse = await request("/admin/itineraries", { method: "POST", body: { from: "Delhi", to: "Agra", message: "After breakfast, visit the Taj Mahal and Agra Fort." }, sessionCookie: ownerCookie });
+    assert.equal(itineraryResponse.status, 201, await itineraryResponse.clone().text());
+    let itinerary = (await itineraryResponse.json()).itinerary;
+    assert.equal(itinerary.version, 1);
+    const filteredItineraries = await request("/admin/itineraries?from=delhi&to=AGRA", { sessionCookie: ownerCookie });
+    assert.equal((await filteredItineraries.json()).total, 1, "route filtering ignores location letter case");
+    const duplicateItinerary = await request("/admin/itineraries", { method: "POST", body: { from: " Delhi ", to: "Agra", message: "After breakfast, visit the Taj Mahal and Agra Fort." }, sessionCookie: ownerCookie });
+    assert.equal(duplicateItinerary.status, 409, "duplicate route messages are rejected");
+    const itineraryUpdate = await request(`/admin/itineraries/${itinerary._id}`, { method: "PATCH", body: { version: 1, from: "Delhi", to: "Agra", message: "After breakfast, visit the Taj Mahal and Agra Fort. Overnight stay in Agra." }, sessionCookie: ownerCookie });
+    assert.equal(itineraryUpdate.status, 200); itinerary = (await itineraryUpdate.json()).itinerary;
+    assert.equal(itinerary.version, 2);
+
     const watermark = await sharp({ create: { width: 40, height: 40, channels: 4, background: { r: 36, g: 96, b: 72, alpha: 0.6 } } }).png().toBuffer();
-    const payload = { ...programInput(), showCompanyHeader: false, watermarkImage: `data:image/png;base64,${watermark.toString("base64")}`, watermarkOpacity: 35 };
+    const payload = { ...programInput(), days: [
+      { ...day(1), date: "2027-02-15", itineraryFrom: "Delhi", itineraryTo: "Agra", itinerary: { itineraryId: itinerary._id, from: itinerary.from, to: itinerary.to, message: itinerary.message, additionalDetails: "Overnight stay in Agra." } },
+      { ...day(2), date: "2027-02-16" },
+    ], showCompanyHeader: false, watermarkImage: `data:image/png;base64,${watermark.toString("base64")}`, watermarkOpacity: 35 };
     const created = await request("/admin/programs", { method: "POST", body: payload, sessionCookie: ownerCookie });
     assert.equal(created.status, 201, await created.clone().text());
     program = (await created.json()).program;
     assert.match(program.programId, /^TI-\d{4}-\d{5}$/);
     assert.equal(program.company.logoBytes, undefined); assert.equal(program.quotations[0].costPerPersonPaise, 1_250_050);
     assert.equal(program.showCompanyHeader, false); assert.equal(program.watermarkOpacity, 35); assert.match(program.watermarkImage, /^data:image\/png;base64,/);
+    assert.equal(program.days[0].date, "2027-02-15"); assert.equal(program.days[0].itinerary.message, itinerary.message);
     assert.equal(program.packageTerms.version, 2); assert.equal(program.packageTerms.sections[0].title, "WHAT IS INCLUDED", "new programs snapshot the currently saved package terms");
     assert.equal(program.createdBy.type, "admin"); assert.equal(program.history.length, 1);
     const stored = await db.collection("tour_programs").findOne({ _id: new ObjectId(program._id) });
@@ -142,16 +173,21 @@ test("tour programs use isolated storage, existing panel auth, staff grants, his
     assert.equal(retry.status, 200); assert.equal((await retry.json()).program._id, program._id);
     assert.equal((await request("/admin/programs", { method: "POST", body: { ...payload, tourName: "Different payload" }, sessionCookie: ownerCookie })).status, 409);
 
-    const updatePayload = { ...payload, requestKey: program.requestKey, version: program.version, status: "saved", additionalNotes: "Revised details." };
+    const updatePayload = { ...payload, days: [{ ...payload.days[0], itinerary: { ...payload.days[0].itinerary, message: "Customized copy for the Jaipur group." } }, payload.days[1]], requestKey: program.requestKey, version: program.version, status: "saved", additionalNotes: "Revised details." };
     const updated = await request(`/admin/programs/${program._id}`, { method: "PATCH", body: updatePayload, sessionCookie: ownerCookie });
     assert.equal(updated.status, 200, await updated.clone().text()); program = (await updated.json()).program;
     assert.equal(program.version, 2); assert.equal(program.status, "saved"); assert.equal(program.history.length, 2);
+    assert.equal(program.days[0].itinerary.message, "Customized copy for the Jaipur group.");
+    assert.equal((await db.collection("tour_itineraries").findOne({ _id: new ObjectId(itinerary._id) })).message, itinerary.message, "program-day edits do not change the reusable itinerary template");
     assert.equal((await request(`/admin/programs/${program._id}`, { method: "PATCH", body: updatePayload, sessionCookie: ownerCookie })).status, 409);
     assert.equal((await request(`/technical/programs/${program._id}`, { method: "PATCH", body: { ...updatePayload, version: 2 }, sessionCookie: viewerCookie })).status, 403);
     const pdf = await request(`/admin/programs/${program._id}/pdf?download=true`, { sessionCookie: ownerCookie });
     assert.equal(pdf.status, 200);
     const pdfBytes = Buffer.from(await pdf.arrayBuffer()), pdfText = pdfBytes.toString("latin1");
     assert.match(pdfText, /^%PDF-/); assert.ok((pdfText.match(/\/Type \/Page\b/g) || []).length >= 2, "package terms are appended after the program on a final A4 page");
+    const deletedItinerary = await request(`/admin/itineraries/${itinerary._id}`, { method: "DELETE", body: { version: itinerary.version }, sessionCookie: ownerCookie });
+    assert.equal(deletedItinerary.status, 204);
+    assert.equal((await db.collection("tour_programs").findOne({ _id: new ObjectId(program._id) })).days[0].itinerary.message, "Customized copy for the Jaipur group.", "removing a reusable template keeps saved program-day copies intact");
 
     const reset = await request("/technical/program-settings/package-terms", { method: "PUT", body: { version: savedTerms.version, reset: true }, sessionCookie: editorCookie });
     assert.equal(reset.status, 200, await reset.clone().text());

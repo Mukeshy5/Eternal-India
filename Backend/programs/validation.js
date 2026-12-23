@@ -17,6 +17,7 @@ const strings = (value, maxItems, maxLength) => Array.isArray(value)
 const textColor = (value) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : "#173b35";
 const dateValid = (value) => !value || typeof value === "string" && validStartDate(value);
 const watermarkDataUrl = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const itineraryIdValid = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
 
 export function validateProgram(body) {
   const errors = {}, input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
@@ -48,23 +49,39 @@ export function validateProgram(body) {
   const itineraryDays = daysInput.slice(0, 180).map((day, index) => {
     const source = day && typeof day === "object" ? day : {};
     const dayNo = asInteger(source.dayNo ?? index + 1, 1, 180);
+    const date = typeof source.date === "string" ? source.date : "";
+    if ((source.date !== undefined && typeof source.date !== "string") || !dateValid(date)) errors.days = "Choose a valid date for each tour day.";
+    const sourceItinerary = source.itinerary && typeof source.itinerary === "object" && !Array.isArray(source.itinerary) ? source.itinerary : null;
+    if (sourceItinerary && !itineraryIdValid(sourceItinerary.itineraryId)) errors.days = "Choose a valid saved itinerary for this tour day.";
+    const itinerary = sourceItinerary ? {
+      itineraryId: itineraryIdValid(sourceItinerary.itineraryId) ? sourceItinerary.itineraryId.toLowerCase() : "",
+      from: clean(sourceItinerary.from, 120),
+      to: clean(sourceItinerary.to, 120),
+      message: clean(sourceItinerary.message, 5000),
+      additionalDetails: clean(sourceItinerary.additionalDetails, 3000),
+    } : null;
+    if (status === "saved" && itinerary && (!itinerary.from || !itinerary.to || !itinerary.message)) errors.days = "Complete the selected itinerary message before saving the tour program.";
     return {
       dayNo: dayNo ?? index + 1,
+      date,
       title: clean(source.title, 160) || `Day ${index + 1}`,
       destination: clean(source.destination, 120),
       destinationColor: textColor(source.destinationColor),
-      requirements: clean(source.requirements, 3000),
+      requirements: clean(source.requirements, 5000),
       requirementsColor: textColor(source.requirementsColor),
       activities: clean(source.activities, 4000),
       travelDetails: clean(source.travelDetails, 3000),
       additionalDetails: clean(source.additionalDetails, 3000),
       notes: clean(source.notes, 4000),
+      itineraryFrom: clean(source.itineraryFrom, 120),
+      itineraryTo: clean(source.itineraryTo, 120),
+      ...(itinerary ? { itinerary } : {}),
     };
   });
   const dayNumbers = itineraryDays.map((day) => day.dayNo);
   if (dayNumbers.some((number) => number < 1 || number > (days || 180)) || new Set(dayNumbers).size !== dayNumbers.length) errors.days = "Day numbers must be unique and fit within the selected tour duration.";
   if (status === "saved" && days !== null && (itineraryDays.length !== days || dayNumbers.some((number, index) => number !== index + 1))) errors.days = "Add an itinerary entry for each selected tour day before saving.";
-  if (status === "saved" && itineraryDays.some((day) => ![day.destination, day.requirements, day.activities, day.travelDetails, day.additionalDetails, day.notes].some(Boolean))) errors.days = "Add at least one itinerary detail for every tour day before saving.";
+  if (status === "saved" && itineraryDays.some((day) => ![day.destination, day.requirements, day.activities, day.travelDetails, day.additionalDetails, day.notes, day.itinerary?.message, day.itinerary?.additionalDetails].some(Boolean))) errors.days = "Add at least one itinerary detail for every tour day before saving.";
   const quotationsInput = Array.isArray(input.quotations) ? input.quotations : [];
   if (input.quotations !== undefined && !Array.isArray(input.quotations)) errors.quotations = "Enter quotation rows as a list.";
   if (quotationsInput.length > 100) errors.quotations = "A tour can contain at most 100 quotation rows.";
