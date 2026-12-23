@@ -5,7 +5,7 @@ import { downloadProgram, programFile } from "./programClient";
 import ItineraryManager from "./ItineraryManager";
 import "./programs.css";
 
-const newDay = (number, date = "") => ({ dayNo: number, date, title: `Day ${number}`, destination: "", destinationColor: "#173b35", requirements: "", requirementsColor: "#173b35", activities: "", travelDetails: "", additionalDetails: "", notes: "", itineraryFrom: "", itineraryTo: "" });
+const newDay = (number, date = "") => ({ dayNo: number, date, title: `Day ${number}`, destination: "", destinationColor: "#173b35", requirements: "", requirementsColor: "#173b35", activities: "", travelDetails: "", additionalDetails: "", notes: "", itineraryFrom: "", itineraryTo: "", itineraryRouteSearch: "", itineraryPlaceSearch: "" });
 const termColors = ["#173b35", "#28664f", "#9a552e", "#783d58", "#3e5f91", "#59636b"];
 const normalizeTermColor = (value) => {
   const raw = String(value || "").trim().toLowerCase();
@@ -23,6 +23,9 @@ const addDays = (value, days) => {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 };
+const locationKey = (value) => String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+const routeKey = (from, to) => JSON.stringify([locationKey(from), locationKey(to)]);
+const routeLabel = (from, to) => `${from} → ${to}`;
 const daysWithSuggestedDates = (days, startDate) => days.reduce((result, day, index) => {
   const previousDate = [...result].reverse().find((entry) => entry.date)?.date || startDate;
   const date = index === 0 ? startDate : day.date || addDays(previousDate, 1);
@@ -79,7 +82,8 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
         setForm({ ...record, duration: { ...record.duration }, days: (record.days || []).map((day) => {
           const itinerary = day.itinerary ? { ...day.itinerary } : null;
           const requirements = [day.requirements, itinerary?.message, itinerary?.additionalDetails].filter((message, index, values) => message?.trim() && !values.slice(0, index).some((prior) => prior?.includes(message))).join("\n\n");
-          return { ...day, requirements, itinerary: itinerary ? { ...itinerary, message: requirements, additionalDetails: "" } : null, itineraryFrom: day.itineraryFrom || itinerary?.from || "", itineraryTo: day.itineraryTo || itinerary?.to || "" };
+          const itineraryFrom = day.itineraryFrom || itinerary?.from || "", itineraryTo = day.itineraryTo || itinerary?.to || "";
+          return { ...day, requirements, itinerary: itinerary ? { ...itinerary, message: requirements, additionalDetails: "" } : null, itineraryFrom, itineraryTo, itineraryRouteSearch: itineraryFrom && itineraryTo ? routeKey(itineraryFrom, itineraryTo) : "", itineraryPlaceSearch: "" };
         }), quotations: (record.quotations || []).map((row) => ({ ...row, costPerPerson: rupees(row.costPerPersonPaise) })), hotels: (record.hotels || []).map((row) => ({ ...row })), showCompanyHeader: record.showCompanyHeader ?? true, watermarkImage: record.watermarkImage || "", watermarkOpacity: record.watermarkOpacity ?? 20 });
         setEditing(record); setDirty(false); setError(""); setNotice("");
       }
@@ -139,6 +143,25 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
   }
   function change(field, value) { setForm((current) => ({ ...current, [field]: value })); setDirty(true); setNotice(""); }
   function changeDay(index, field, value) { setForm((current) => ({ ...current, days: current.days.map((day, i) => i === index ? { ...day, [field]: value, ...(field === "requirements" && day.itinerary ? { itinerary: { ...day.itinerary, message: value, additionalDetails: "" } } : {}) } : day) })); setDirty(true); setNotice(""); }
+  function changeDayPlaceSearch(index, value) {
+    setForm((current) => ({ ...current, days: current.days.map((day, i) => i === index ? { ...day, itineraryPlaceSearch: value, itineraryRouteSearch: "", itineraryFrom: "", itineraryTo: "" } : day) }));
+    setDirty(true); setNotice("");
+  }
+  function selectDayRoute(index, selectedRouteKey) {
+    const selected = itineraries.find((entry) => routeKey(entry.from, entry.to) === selectedRouteKey);
+    if (!selected) return;
+    setForm((current) => ({ ...current, days: current.days.map((day, i) => i === index ? { ...day, itineraryRouteSearch: selectedRouteKey, itineraryFrom: selected.from, itineraryTo: selected.to } : day) }));
+    setDirty(true); setNotice("");
+  }
+  function changeDayRouteFilter(index, field, value) {
+    setForm((current) => ({ ...current, days: current.days.map((day, i) => {
+      if (i !== index) return day;
+      const next = { ...day, [field]: value };
+      const match = itineraries.find((entry) => locationKey(entry.from) === locationKey(next.itineraryFrom) && locationKey(entry.to) === locationKey(next.itineraryTo));
+      return { ...next, itineraryRouteSearch: match ? routeKey(match.from, match.to) : "" };
+    }) }));
+    setDirty(true); setNotice("");
+  }
   function changeStartDate(value) {
     setForm((current) => ({ ...current, startDate: value, days: daysWithSuggestedDates(current.days, value) }));
     setDirty(true); setNotice("");
@@ -290,7 +313,7 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
   useEffect(() => () => active.current?.abort(), []);
   const company = form?.company || data?.company || {};
   if (itineraryManagerOpen) return <ItineraryManager apiBase={apiBase} permissions={permissions} itineraries={itineraries} loading={itinerariesLoading} loadError={itinerariesError} onBack={() => { setItineraryManagerOpen(false); setItineraryManagerDirty(false); setItineraryManagerBusy(false); }} onChanged={() => setItineraryRefresh((value) => value + 1)} onUnauthorized={onUnauthorized} onDirtyChange={setItineraryManagerDirty} onBusyChange={setItineraryManagerBusy} />;
-  if (form) return <ProgramEditor form={form} company={company} currentPackageTerms={data?.packageTerms} itineraries={itineraries} itinerariesLoading={itinerariesLoading} itinerariesError={itinerariesError} editing={editing} busy={busy} error={error} notice={notice} dirty={dirty} permissions={permissions} onChange={change} onOpenItineraries={() => setItineraryManagerOpen(true)} onWatermarkFile={selectWatermark} onDayChange={changeDay} onStartDateChange={changeStartDate} onChooseDayItinerary={chooseDayItinerary} onRemoveDayItinerary={removeDayItinerary} onDayCountChange={changeDayCount} onAddDay={addDay} onRemoveDay={removeDay} onMoveDay={moveDay} onAddQuotation={addQuotation} onQuotationChange={changeQuotation} onRemoveQuotation={removeQuotation} onAddHotel={addHotel} onHotelChange={changeHotel} onRemoveHotel={removeHotel} onSave={save} onCancel={cancelEdit} />;
+  if (form) return <ProgramEditor form={form} company={company} currentPackageTerms={data?.packageTerms} itineraries={itineraries} itinerariesLoading={itinerariesLoading} itinerariesError={itinerariesError} editing={editing} busy={busy} error={error} notice={notice} dirty={dirty} permissions={permissions} onChange={change} onOpenItineraries={() => setItineraryManagerOpen(true)} onWatermarkFile={selectWatermark} onDayChange={changeDay} onDayPlaceSearchChange={changeDayPlaceSearch} onSelectDayRoute={selectDayRoute} onDayRouteFilterChange={changeDayRouteFilter} onStartDateChange={changeStartDate} onChooseDayItinerary={chooseDayItinerary} onRemoveDayItinerary={removeDayItinerary} onDayCountChange={changeDayCount} onAddDay={addDay} onRemoveDay={removeDay} onMoveDay={moveDay} onAddQuotation={addQuotation} onQuotationChange={changeQuotation} onRemoveQuotation={removeQuotation} onAddHotel={addHotel} onHotelChange={changeHotel} onRemoveHotel={removeHotel} onSave={save} onCancel={cancelEdit} />;
   if (termsEditing) return <PackageTermsEditor sections={termsDraft} version={data?.packageTerms?.version} busy={busy} dirty={termsDirty} error={error} notice={notice} onSectionChange={changeTermSection} onItemChange={changeTermItem} onAddItem={addTermItem} onRemoveItem={removeTermItem} onSave={() => void saveTerms()} onReset={() => void saveTerms(true)} onCancel={cancelTermsEdit} />;
   return <section className="programs-workspace">
     <header className="programs-heading"><div><span className="programs-eyebrow">ETERNAL INDIA / OPERATIONS</span><h1>Tour Program Management</h1><p>Plan day-wise itineraries, accommodation and quotation options.</p></div><div className="program-heading-actions">{(permissions.has("create") || permissions.has("edit") || permissions.has("delete")) && <button type="button" disabled={busy || loading} onClick={() => setItineraryManagerOpen(true)}>Add Itinerary</button>}{permissions.has("manageTerms") && <button type="button" disabled={busy || loading} onClick={editTerms}>Edit package terms</button>}{permissions.has("create") && <button className="program-primary" disabled={busy} onClick={startNew}>+ Create tour program</button>}</div></header>
@@ -307,9 +330,10 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
   </section>;
 }
 
-function ProgramEditor({ form, company, currentPackageTerms, itineraries, itinerariesLoading, itinerariesError, editing, busy, error, notice, dirty, permissions, onChange, onOpenItineraries, onWatermarkFile, onDayChange, onStartDateChange, onChooseDayItinerary, onRemoveDayItinerary, onDayCountChange, onAddDay, onRemoveDay, onMoveDay, onAddQuotation, onQuotationChange, onRemoveQuotation, onAddHotel, onHotelChange, onRemoveHotel, onSave, onCancel }) {
+function ProgramEditor({ form, company, currentPackageTerms, itineraries, itinerariesLoading, itinerariesError, editing, busy, error, notice, dirty, permissions, onChange, onOpenItineraries, onWatermarkFile, onDayChange, onDayPlaceSearchChange, onSelectDayRoute, onDayRouteFilterChange, onStartDateChange, onChooseDayItinerary, onRemoveDayItinerary, onDayCountChange, onAddDay, onRemoveDay, onMoveDay, onAddQuotation, onQuotationChange, onRemoveQuotation, onAddHotel, onHotelChange, onRemoveHotel, onSave, onCancel }) {
   const canSave = permissions.has(editing ? "edit" : "create");
   const packageTerms = editing ? form.packageTerms : currentPackageTerms;
+  const savedRoutes = [...new Map(itineraries.map((entry) => [routeKey(entry.from, entry.to), entry])).values()];
   return <section className="programs-workspace program-editor">
     <header className="programs-heading"><div><span className="programs-eyebrow">{editing ? `${editing.programId} / VERSION ${editing.version}` : "NEW TOUR PROGRAM"}</span><h1>{editing ? "Edit tour program" : "Create tour program"}</h1><p>{editing ? `Package terms version ${form.packageTerms?.version || "—"} is saved with this program.` : `Package terms version ${currentPackageTerms?.version || "—"} will be saved with this program and included in its PDF.`}</p></div><div className="program-heading-actions">{(permissions.has("create") || permissions.has("edit") || permissions.has("delete")) && <button type="button" disabled={busy} onClick={onOpenItineraries}>Add Itinerary</button>}<button type="button" disabled={busy} onClick={onCancel}>Back to programs</button></div></header>
     {error && <p className="program-alert program-alert-error" role="alert">{error}</p>}{notice && <p className="program-alert program-alert-success" role="status">{notice}</p>}
@@ -331,15 +355,24 @@ function ProgramEditor({ form, company, currentPackageTerms, itineraries, itiner
               <div className="program-day-filter">
                 <div className="program-day-filter-heading"><strong>Filter saved itineraries</strong>{day.itinerary && <button type="button" className="program-danger" disabled={busy} onClick={() => onRemoveDayItinerary(index)}>Remove selected itinerary</button>}</div>
                 <div className="program-day-filter-fields">
-                  <label>From<input list={`itinerary-from-${day.dayNo}`} maxLength={120} value={day.itineraryFrom || ""} disabled={busy} onChange={(event) => onDayChange(index, "itineraryFrom", event.target.value)} placeholder="Starting location" /><datalist id={`itinerary-from-${day.dayNo}`}>{[...new Set(itineraries.map((entry) => entry.from))].map((value) => <option key={value} value={value} />)}</datalist></label>
-                  <label>To<input list={`itinerary-to-${day.dayNo}`} maxLength={120} value={day.itineraryTo || ""} disabled={busy} onChange={(event) => onDayChange(index, "itineraryTo", event.target.value)} placeholder="Destination" /><datalist id={`itinerary-to-${day.dayNo}`}>{[...new Set(itineraries.map((entry) => entry.to))].map((value) => <option key={value} value={value} />)}</datalist></label>
+                  {(() => {
+                    const query = locationKey(day.itineraryPlaceSearch);
+                    const matches = savedRoutes.filter((entry) => !query || locationKey(entry.from).includes(query) || locationKey(entry.to).includes(query));
+                    return <>
+                      <label>Place search<input type="search" value={day.itineraryPlaceSearch || ""} disabled={busy} onChange={(event) => onDayPlaceSearchChange(index, event.target.value)} placeholder="Search a city or place" /></label>
+                      <label>Matching From → To<select value={day.itineraryRouteSearch || ""} disabled={busy || itinerariesLoading || !matches.length} onChange={(event) => onSelectDayRoute(index, event.target.value)}><option value="">{matches.length ? "Choose a route" : "No route matches this place"}</option>{matches.map((entry) => <option key={routeKey(entry.from, entry.to)} value={routeKey(entry.from, entry.to)}>{routeLabel(entry.from, entry.to)}</option>)}</select></label>
+                      {!itinerariesLoading && day.itineraryPlaceSearch && !matches.length && <p className="program-itinerary-hint">No saved route contains this place.</p>}
+                    </>;
+                  })()}
+                  <label>From<input list={`itinerary-from-${day.dayNo}`} maxLength={120} value={day.itineraryFrom || ""} disabled={busy} onChange={(event) => onDayRouteFilterChange(index, "itineraryFrom", event.target.value)} placeholder="Starting location" /><datalist id={`itinerary-from-${day.dayNo}`}>{[...new Set(itineraries.map((entry) => entry.from))].map((value) => <option key={value} value={value} />)}</datalist></label>
+                  <label>To<input list={`itinerary-to-${day.dayNo}`} maxLength={120} value={day.itineraryTo || ""} disabled={busy} onChange={(event) => onDayRouteFilterChange(index, "itineraryTo", event.target.value)} placeholder="Destination" /><datalist id={`itinerary-to-${day.dayNo}`}>{[...new Set(itineraries.map((entry) => entry.to))].map((value) => <option key={value} value={value} />)}</datalist></label>
                 </div>
                 {itinerariesLoading && <p className="program-itinerary-hint" role="status">Loading saved itinerary options…</p>}
                 {itinerariesError && <p className="program-alert program-alert-error" role="alert">{itinerariesError}</p>}
                 {!itinerariesLoading && !itinerariesError && (!day.itineraryFrom || !day.itineraryTo) && <p className="program-itinerary-hint">Choose both locations to see matching messages.</p>}
                 {day.itineraryFrom && day.itineraryTo && (() => {
-                  const fromKey = day.itineraryFrom.trim().toLocaleLowerCase("en"), toKey = day.itineraryTo.trim().toLocaleLowerCase("en");
-                  const matches = itineraries.filter((entry) => entry.from.toLocaleLowerCase("en") === fromKey && entry.to.toLocaleLowerCase("en") === toKey);
+                  const fromKey = locationKey(day.itineraryFrom), toKey = locationKey(day.itineraryTo);
+                  const matches = itineraries.filter((entry) => locationKey(entry.from) === fromKey && locationKey(entry.to) === toKey);
                   const selectedId = matches.some((entry) => entry._id === day.itinerary?.itineraryId) ? day.itinerary.itineraryId : "";
                   return <>
                     <label className="program-day-itinerary-picker">Matching messages<select value={selectedId} disabled={busy || itinerariesLoading || !matches.length} onChange={(event) => onChooseDayItinerary(index, event.target.value)}><option value="">{matches.length ? "Choose a saved itinerary" : "No saved itinerary matches this route"}</option>{matches.map((entry) => <option key={entry._id} value={entry._id}>{entry.message.length > 150 ? `${entry.message.slice(0, 147)}…` : entry.message}</option>)}</select></label>
