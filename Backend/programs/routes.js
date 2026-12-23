@@ -35,6 +35,11 @@ const detailProjection = { ...excluded };
 const searchPattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const cleanText = (value, max) => typeof value === "string" ? value.trim().replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").slice(0, max) : "";
 const itineraryKey = (value) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+const itineraryRouteTaken = async (collection, fields, exceptId = null) => Boolean(await collection.findOne({
+  fromKey: fields.fromKey,
+  toKey: fields.toKey,
+  ...(exceptId ? { _id: { $ne: exceptId } } : {}),
+}, { projection: { _id: 1 } }));
 const parseItinerary = (body) => {
   const from = cleanText(body?.from, 120), to = cleanText(body?.to, 120), message = cleanText(body?.message, 5000);
   if (!from || !to || !message) return null;
@@ -169,6 +174,7 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
   async function createItinerary(req, res) {
     const fields = parseItinerary(req.body);
     if (!fields) return res.status(400).json({ message: "Enter a starting location, destination and itinerary message." });
+    if (await itineraryRouteTaken(itineraries, fields)) return res.status(409).json({ message: "Data is already saved for this From and To route. Edit the existing itinerary instead." });
     const now = new Date(), actor = actorFor(req), record = { ...fields, version: 1, createdAt: now, updatedAt: now, createdBy: actor, updatedBy: actor };
     try {
       const result = await itineraries.insertOne(record);
@@ -184,9 +190,10 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     if (!Number.isInteger(req.body?.version) || req.body.version < 1) return res.status(400).json({ message: "Refresh this itinerary before saving your changes." });
     const fields = parseItinerary(req.body);
     if (!fields) return res.status(400).json({ message: "Enter a starting location, destination and itinerary message." });
-    const current = await itineraries.findOne({ _id: id }, { projection: { version: 1 } });
+    const current = await itineraries.findOne({ _id: id }, { projection: { version: 1, fromKey: 1, toKey: 1 } });
     if (!current) return res.status(404).json({ message: "Saved itinerary not found." });
     if (current.version !== req.body.version) return res.status(409).json({ message: "This itinerary changed. Refresh it before saving." });
+    if ((fields.fromKey !== current.fromKey || fields.toKey !== current.toKey) && await itineraryRouteTaken(itineraries, fields, id)) return res.status(409).json({ message: "Data is already saved for this From and To route. Edit the existing itinerary instead." });
     const now = new Date(), actor = actorFor(req);
     try {
       const saved = await itineraries.findOneAndUpdate(

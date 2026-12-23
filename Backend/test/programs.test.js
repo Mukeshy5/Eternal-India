@@ -139,7 +139,7 @@ test("tour programs use isolated storage, existing panel auth, staff grants, his
     assert.equal(itinerary.version, 1);
     const filteredItineraries = await request("/admin/itineraries?from=delhi&to=AGRA", { sessionCookie: ownerCookie });
     assert.equal((await filteredItineraries.json()).total, 1, "route filtering ignores location letter case");
-    const duplicateItinerary = await request("/admin/itineraries", { method: "POST", body: { from: " Delhi ", to: "Agra", message: "After breakfast, visit the Taj Mahal and Agra Fort." }, sessionCookie: ownerCookie });
+    const duplicateItinerary = await request("/admin/itineraries", { method: "POST", body: { from: " Delhi ", to: "Agra", message: "A different message for the same route." }, sessionCookie: ownerCookie });
     assert.equal(duplicateItinerary.status, 409, "duplicate route messages are rejected");
     const itineraryUpdate = await request(`/admin/itineraries/${itinerary._id}`, { method: "PATCH", body: { version: 1, from: "Delhi", to: "Agra", message: "After breakfast, visit the Taj Mahal and Agra Fort. Overnight stay in Agra." }, sessionCookie: ownerCookie });
     assert.equal(itineraryUpdate.status, 200); itinerary = (await itineraryUpdate.json()).itinerary;

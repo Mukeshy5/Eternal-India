@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { api } from "../api";
 
 const blankItinerary = () => ({ from: "", to: "", message: "" });
+const locationKey = (value) => String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
 
 export default function ItineraryManager({ apiBase, permissions, itineraries, loading, loadError, onBack, onChanged, onUnauthorized, onDirtyChange, onBusyChange }) {
   const [draft, setDraft] = useState(blankItinerary);
@@ -43,6 +44,12 @@ export default function ItineraryManager({ apiBase, permissions, itineraries, lo
   async function save(event) {
     event.preventDefault();
     if (busy || !draft.from.trim() || !draft.to.trim() || !draft.message.trim()) return;
+    const routeChanged = !editing || locationKey(editing.from) !== locationKey(draft.from) || locationKey(editing.to) !== locationKey(draft.to);
+    const duplicateRoute = routeChanged && itineraries.find((entry) => entry._id !== editing?._id && locationKey(entry.from) === locationKey(draft.from) && locationKey(entry.to) === locationKey(draft.to));
+    if (duplicateRoute) {
+      const message = "Data is already saved for this From and To route. Edit the saved itinerary instead.";
+      setError(message); setNotice(""); window.alert(message); return;
+    }
     markBusy(true); setError(""); setNotice("");
     try {
       await api(`${apiBase}/itineraries${editing ? `/${editing._id}` : ""}`, {
@@ -54,6 +61,7 @@ export default function ItineraryManager({ apiBase, permissions, itineraries, lo
       onChanged();
     } catch (failure) {
       setError(failure.message || "The itinerary could not be saved.");
+      if (failure.status === 409 && failure.message?.includes("Data is already saved")) window.alert(failure.message);
       if (failure.status === 401) onUnauthorized?.(failure.message);
     } finally { markBusy(false); }
   }
