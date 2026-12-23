@@ -14,6 +14,7 @@ const asInteger = (value, min, max) => {
 const strings = (value, maxItems, maxLength) => Array.isArray(value)
   ? value.slice(0, maxItems).map((entry) => clean(entry, maxLength)).filter(Boolean)
   : [];
+const textColor = (value) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : "#173b35";
 const dateValid = (value) => !value || typeof value === "string" && validStartDate(value);
 const watermarkDataUrl = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
@@ -51,7 +52,9 @@ export function validateProgram(body) {
       dayNo: dayNo ?? index + 1,
       title: clean(source.title, 160) || `Day ${index + 1}`,
       destination: clean(source.destination, 120),
+      destinationColor: textColor(source.destinationColor),
       requirements: clean(source.requirements, 3000),
+      requirementsColor: textColor(source.requirementsColor),
       activities: clean(source.activities, 4000),
       travelDetails: clean(source.travelDetails, 3000),
       additionalDetails: clean(source.additionalDetails, 3000),

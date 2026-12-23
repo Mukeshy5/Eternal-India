@@ -54,6 +54,8 @@
 .program-form-grid > label, .program-full-label { display: grid; align-content: start; gap: 6px; color: #526b60; font-size: 11px; font-weight: 650; }
 .program-form-grid > label > small { color: #8a9690; font-weight: 450; }
 .program-form-grid .program-span-two { grid-column: 1 / -1; }
+.program-day-color-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; color: #718078; font-size: 10px; font-weight: 500; }
+.programs-workspace .program-day-color-control input[type="color"] { width: 34px; min-width: 34px; height: 28px; padding: 3px; border-radius: 6px; cursor: pointer; }
 .program-pdf-options { display: grid; gap: 15px; }
 .program-checkbox-row { display: flex; align-items: flex-start; gap: 10px; color: #294d3e; }
 .programs-workspace .program-checkbox-row input[type="checkbox"] { flex: 0 0 17px; width: 17px; height: 17px; margin: 2px 0 0; padding: 0; accent-color: #236349; }

@@ -15,6 +15,22 @@ function addHeading(doc, title, note = "") {
   doc.moveDown(0.55);
 }
 
+function addDayHeading(doc, day) {
+  const title = day.title && day.title !== `Day ${day.dayNo}` ? day.title : "";
+  const destination = String(day.destination || "").trim();
+  const heading = [`Day ${day.dayNo}`, title].filter(Boolean).join(" · ");
+  const fullHeading = [heading, destination].filter(Boolean).join(" · ");
+  const height = doc.heightOfString(fullHeading, { width: contentWidth, font: "Program-Bold", fontSize: 14 });
+  if (doc.y + height + 20 > pageHeight - bottom) doc.addPage();
+  doc.moveDown(0.6).font("Program-Bold").fontSize(14).fillColor(green)
+    .text(heading, left, doc.y, { width: contentWidth, continued: Boolean(destination) });
+  if (destination) {
+    doc.font("Program-Bold").fontSize(14).fillColor(day.destinationColor || ink)
+      .text(` · ${destination}`, { width: contentWidth });
+  }
+  doc.moveDown(0.55);
+}
+
 function addFacts(doc, facts) {
   for (const [label, value] of facts) {
     const labelWidth = 132, valueWidth = contentWidth - labelWidth - 14;
@@ -28,12 +44,12 @@ function addFacts(doc, facts) {
   }
 }
 
-function addRequirementParagraph(doc, value) {
+function addRequirementParagraph(doc, value, color = ink) {
   const lines = String(value || "").split(/\r?\n/);
   for (const line of lines) {
     const paragraph = line.trim();
     if (!paragraph) { doc.moveDown(0.3); continue; }
-    doc.font("Program").fontSize(11.5).fillColor(ink)
+    doc.font("Program").fontSize(11.5).fillColor(color)
       .text(paragraph, left, doc.y, { width: contentWidth, align: "left", lineGap: 3 });
     doc.moveDown(0.3);
   }
@@ -212,10 +228,9 @@ export function tourProgramPdf(program) {
       ]);
       addHeading(doc, "Day-by-day itinerary");
       for (const day of program.days || []) {
-        const title = day.title && day.title !== `Day ${day.dayNo}` ? ` · ${day.title}` : "";
-        addHeading(doc, `Day ${day.dayNo}${title}`, day.destination ? `Destination: ${day.destination}` : "Destination to be confirmed");
+        addDayHeading(doc, day);
         if (day.requirements) {
-          addRequirementParagraph(doc, day.requirements);
+          addRequirementParagraph(doc, day.requirements, day.requirementsColor || ink);
         }
       }
       addHeading(doc, "Quotation options");

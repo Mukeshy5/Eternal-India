@@ -4,7 +4,7 @@ import { usePanelNavigationGuard } from "../panel/PanelNavigationContext";
 import { downloadProgram, programFile } from "./programClient";
 import "./programs.css";
 
-const newDay = (number) => ({ dayNo: number, title: `Day ${number}`, destination: "", requirements: "", activities: "", travelDetails: "", additionalDetails: "", notes: "" });
+const newDay = (number) => ({ dayNo: number, title: `Day ${number}`, destination: "", destinationColor: "#173b35", requirements: "", requirementsColor: "#173b35", activities: "", travelDetails: "", additionalDetails: "", notes: "" });
 const termColors = ["#173b35", "#28664f", "#9a552e", "#783d58", "#3e5f91", "#59636b"];
 const normalizeTermColor = (value) => {
   const raw = String(value || "").trim().toLowerCase();
@@ -266,7 +266,16 @@ function ProgramEditor({ form, company, currentPackageTerms, editing, busy, erro
         <div className="program-card-heading"><div><span>DAY BY DAY</span><h2>Tour itinerary</h2><p>{form.days.length} day entries · Add requirements and destination details for each day.</p></div><button type="button" disabled={busy || form.days.length >= 180} onClick={onAddDay}>+ Add day</button></div>
         <div className="program-days">{form.days.map((day, index) => <article className="program-day-card" key={`${index}:${day.dayNo}`}>
           <header><div><span>DAY {day.dayNo}</span></div><div className="program-day-actions"><button type="button" title="Move earlier" aria-label={`Move ${day.title || `Day ${day.dayNo}`} earlier`} disabled={busy || index === 0} onClick={() => onMoveDay(index, -1)}>↑</button><button type="button" title="Move later" aria-label={`Move ${day.title || `Day ${day.dayNo}`} later`} disabled={busy || index === form.days.length - 1} onClick={() => onMoveDay(index, 1)}>↓</button><button type="button" className="program-danger" disabled={busy || form.days.length <= 1} onClick={() => onRemoveDay(index)}>Delete</button></div></header>
-          <div className="program-form-grid"><label>Day-wise requirements<textarea rows="3" maxLength={3000} value={day.requirements || ""} onChange={(event) => onDayChange(index, "requirements", event.target.value)} placeholder="Enter each requirement on a new line for a clean, full-width printout" /></label><label>Day destination<input maxLength={120} value={day.destination || ""} onChange={(event) => onDayChange(index, "destination", event.target.value)} placeholder="Destination or city" /></label></div>
+          <div className="program-form-grid">
+            <label>Day-wise requirements
+              <span className="program-day-color-control">Text color<input type="color" aria-label={`Day ${day.dayNo} requirements text color`} value={day.requirementsColor || "#173b35"} disabled={busy} onChange={(event) => onDayChange(index, "requirementsColor", event.target.value)} /></span>
+              <textarea rows="3" maxLength={3000} value={day.requirements || ""} onChange={(event) => onDayChange(index, "requirements", event.target.value)} placeholder="Enter each requirement on a new line for a clean, full-width printout" style={{ color: day.requirementsColor || "#173b35" }} />
+            </label>
+            <label>Day destination
+              <span className="program-day-color-control">Text color<input type="color" aria-label={`Day ${day.dayNo} destination text color`} value={day.destinationColor || "#173b35"} disabled={busy} onChange={(event) => onDayChange(index, "destinationColor", event.target.value)} /></span>
+              <input maxLength="120" value={day.destination || ""} onChange={(event) => onDayChange(index, "destination", event.target.value)} placeholder="Destination or city" style={{ color: day.destinationColor || "#173b35" }} />
+            </label>
+          </div>
         </article>)}</div>
       </section>
       <section className="program-form-card">
