@@ -130,33 +130,46 @@ function addPackageTerms(doc, packageTerms) {
   }
 }
 
-function drawTable(doc, headers, rows, widths, alignRight = new Set()) {
-  const headerHeight = 25, padding = 6;
+function drawTable(doc, headers, rows, widths, alignRight = new Set(), emptyMessage = "No details recorded.") {
+  const headerHeight = 28, padding = 8, fontSize = 10;
   const drawHeader = () => {
     if (doc.y + headerHeight > pageHeight - bottom) doc.addPage();
     const y = doc.y;
     doc.rect(left, y, contentWidth, headerHeight).fill(ink);
     let x = left;
     headers.forEach((heading, index) => {
-      doc.font("Program-Bold").fontSize(9.5).fillColor("#ffffff").text(heading, x + padding, y + 6, { width: widths[index] - padding * 2, align: alignRight.has(index) ? "right" : "left", lineBreak: false, ellipsis: true });
+      doc.font("Program-Bold").fontSize(9.5).fillColor("#ffffff").text(heading, x + padding, y + 8, { width: widths[index] - padding * 2, align: alignRight.has(index) ? "right" : "left", lineBreak: false, ellipsis: true });
+      if (index) doc.moveTo(x, y).lineTo(x, y + headerHeight).strokeColor("#ffffff").lineWidth(0.35).stroke();
       x += widths[index];
     });
     doc.y = y + headerHeight;
   };
   drawHeader();
-  if (!rows.length) rows = [["No details recorded."]];
-  for (const row of rows) {
-    const heights = headers.map((_, index) => doc.heightOfString(text(row[index]), { width: widths[index] - padding * 2, font: "Program", fontSize: 10 }));
-    const rowHeight = Math.max(25, Math.max(...heights) + padding * 2);
+  if (!rows.length) {
+    const rowHeight = Math.max(32, doc.heightOfString(emptyMessage, { width: contentWidth - padding * 2, font: "Program", fontSize }) + padding * 2);
     if (doc.y + rowHeight > pageHeight - bottom) drawHeaderAfterPage();
     const y = doc.y;
-    doc.rect(left, y, contentWidth, rowHeight).fillColor("#ffffff").fillAndStroke("#ffffff", line);
-    let x = left;
-    headers.forEach((_, index) => {
-      doc.font("Program").fontSize(10).fillColor(ink).text(text(row[index]), x + padding, y + padding, { width: widths[index] - padding * 2, align: alignRight.has(index) ? "right" : "left" });
-      x += widths[index];
-    });
+    doc.rect(left, y, contentWidth, rowHeight).fillAndStroke(pale, line);
+    doc.font("Program").fontSize(fontSize).fillColor(muted).text(emptyMessage, left + padding, y + (rowHeight - doc.heightOfString(emptyMessage, { width: contentWidth - padding * 2, font: "Program", fontSize })) / 2, { width: contentWidth - padding * 2 });
     doc.y = y + rowHeight;
+  } else {
+    for (const [rowIndex, row] of rows.entries()) {
+      const values = headers.map((_, index) => text(row[index]));
+      const heights = values.map((value, index) => doc.heightOfString(value, { width: widths[index] - padding * 2, font: "Program", fontSize }));
+      const rowHeight = Math.max(32, Math.max(...heights) + padding * 2);
+      if (doc.y + rowHeight > pageHeight - bottom) drawHeaderAfterPage();
+      const y = doc.y;
+      doc.rect(left, y, contentWidth, rowHeight).fillAndStroke(rowIndex % 2 ? pale : "#ffffff", line);
+      let x = left;
+      headers.forEach((_, index) => {
+        const cellHeight = heights[index];
+        const textY = y + Math.max(padding, (rowHeight - cellHeight) / 2);
+        doc.font("Program").fontSize(fontSize).fillColor(ink).text(values[index], x + padding, textY, { width: widths[index] - padding * 2, align: alignRight.has(index) ? "right" : "left" });
+        if (index) doc.moveTo(x, y).lineTo(x, y + rowHeight).strokeColor(line).lineWidth(0.45).stroke();
+        x += widths[index];
+      });
+      doc.y = y + rowHeight;
+    }
   }
   doc.moveDown(0.6);
   function drawHeaderAfterPage() { doc.addPage(); drawHeader(); }
@@ -233,8 +246,8 @@ export function tourProgramPdf(program) {
           addRequirementParagraph(doc, day.requirements, day.requirementsColor || ink);
         }
       }
-      addHeading(doc, "Quotation options");
-      drawTable(doc, ["Persons", "Cost per person", "Transportation"], (program.quotations || []).map((row) => [row.persons, money(row.costPerPersonPaise), row.transportation || "—"]), [100, 150, contentWidth - 250], new Set([0, 1]));
+      addHeading(doc, "Total package cost");
+      drawTable(doc, ["Persons", "Cost per person", "Transportation"], (program.quotations || []).map((row) => [row.persons, money(row.costPerPersonPaise), row.transportation || "—"]), [90, 175, contentWidth - 265], new Set([0, 1]), "No package cost details recorded.");
       addHeading(doc, "Hotel arrangements");
       drawTable(doc, ["Hotel name", "Category", "Stay", "Destination"], (program.hotels || []).map((row) => [row.name, row.category, row.duration, row.destination]), [170, 100, 85, contentWidth - 355]);
       if (program.additionalNotes) {
