@@ -10,43 +10,43 @@ const dateLabel = (value) => value ? new Intl.DateTimeFormat("en-IN", { day: "2-
 function addHeading(doc, title, note = "") {
   const needed = note ? 37 : 25;
   if (doc.y + needed > pageHeight - bottom) doc.addPage();
-  doc.moveDown(0.6).font("Program-Bold").fontSize(12).fillColor(green).text(title, left, doc.y, { width: contentWidth });
-  if (note) doc.moveDown(0.2).font("Program").fontSize(8).fillColor(muted).text(note, { width: contentWidth });
+  doc.moveDown(0.6).font("Program-Bold").fontSize(14).fillColor(green).text(title, left, doc.y, { width: contentWidth });
+  if (note) doc.moveDown(0.2).font("Program").fontSize(10).fillColor(muted).text(note, { width: contentWidth });
   doc.moveDown(0.55);
 }
 
 function addFacts(doc, facts) {
   for (const [label, value] of facts) {
     const labelWidth = 132, valueWidth = contentWidth - labelWidth - 14;
-    const height = Math.max(doc.heightOfString(text(label), { width: labelWidth, font: "Program-Bold", fontSize: 8.5 }), doc.heightOfString(text(value), { width: valueWidth, font: "Program", fontSize: 9 }));
+    const height = Math.max(doc.heightOfString(text(label), { width: labelWidth, font: "Program-Bold", fontSize: 10.5 }), doc.heightOfString(text(value), { width: valueWidth, font: "Program", fontSize: 11 }));
     if (doc.y + height + 12 > pageHeight - bottom) doc.addPage();
     const y = doc.y;
-    doc.font("Program-Bold").fontSize(8.5).fillColor(muted).text(label, left, y, { width: labelWidth });
-    doc.font("Program").fontSize(9).fillColor(ink).text(text(value), left + labelWidth + 14, y, { width: valueWidth });
+    doc.font("Program-Bold").fontSize(10.5).fillColor(muted).text(label, left, y, { width: labelWidth });
+    doc.font("Program").fontSize(11).fillColor(ink).text(text(value), left + labelWidth + 14, y, { width: valueWidth });
     doc.moveTo(left, y + height + 6).lineTo(pageWidth - right, y + height + 6).strokeColor(line).lineWidth(0.45).stroke();
     doc.y = y + height + 12;
   }
 }
 
-function addRequirementPoints(doc, value) {
-  const points = String(value || "").split(/\r?\n/).map((point) => point.trim().replace(/^(?:[-*•]|\d+[.)])\s*/, "")).filter(Boolean);
-  for (const point of points) {
-    const fontSize = 8.5, width = contentWidth - 31;
-    const height = doc.heightOfString(point, { width, font: "Program", fontSize, lineGap: 1.5 });
-    let y = doc.y, panelHeight = height + 12;
-    if (y + panelHeight > pageHeight - bottom) {
-      doc.addPage();
-      y = doc.y;
-    }
-    if (panelHeight > pageHeight - bottom - y) {
-      doc.font("Program").fontSize(fontSize).fillColor(ink).text(`•  ${point}`, left + 6, { width: contentWidth - 12, lineGap: 1.5 });
-      doc.moveDown(0.3);
-      continue;
-    }
-    doc.roundedRect(left, y, contentWidth, panelHeight, 5).fillAndStroke(pale, line);
-    doc.circle(left + 12, y + 11, 2.2).fill(green);
-    doc.font("Program").fontSize(fontSize).fillColor(ink).text(point, left + 23, y + 5, { width, lineGap: 1.5 });
-    doc.y = y + panelHeight + 4;
+function addRequirementParagraph(doc, value) {
+  const lines = String(value || "").split(/\r?\n/);
+  for (const line of lines) {
+    const paragraph = line.trim();
+    if (!paragraph) { doc.moveDown(0.3); continue; }
+    doc.font("Program").fontSize(11.5).fillColor(ink)
+      .text(paragraph, left, doc.y, { width: contentWidth, align: "left", lineGap: 3 });
+    doc.moveDown(0.3);
+  }
+}
+
+function addNotes(doc, value) {
+  const lines = String(value || "").split(/\r?\n/);
+  for (const line of lines) {
+    const note = line.trim();
+    if (!note) { doc.moveDown(0.45); continue; }
+    doc.font("Program").fontSize(11).fillColor(ink)
+      .text(note, left, doc.y, { width: contentWidth, align: "left", lineGap: 2 });
+    doc.moveDown(0.3);
   }
 }
 
@@ -63,21 +63,24 @@ function decodeHtml(value) {
 }
 
 function richTextRuns(html) {
-  const runs = [], active = [];
+  const runs = [], active = [], colors = [];
   const tokens = String(html || "").match(/<[^>]*>|[^<]+/g) || [];
   const append = (value) => {
     if (!value) return;
-    const style = { bold: active.includes("b") || active.includes("strong"), italic: active.includes("i") || active.includes("em"), underline: active.includes("u") };
+    const style = { bold: active.includes("b") || active.includes("strong"), italic: active.includes("i") || active.includes("em"), underline: active.includes("u"), color: colors.at(-1) || "" };
     const previous = runs.at(-1);
-    if (previous && previous.bold === style.bold && previous.italic === style.italic && previous.underline === style.underline) previous.text += value;
+    if (previous && previous.bold === style.bold && previous.italic === style.italic && previous.underline === style.underline && previous.color === style.color) previous.text += value;
     else runs.push({ text: value, ...style });
   };
   for (const token of tokens) {
     if (/^<br\s*\/?\s*>$/i.test(token)) { append("\n"); continue; }
-    const tag = token.match(/^<(\/?)\s*(b|strong|i|em|u)\b[^>]*>$/i);
+    const tag = token.match(/^<(\/?)\s*(b|strong|i|em|u|span)\b([^>]*)>$/i);
     if (tag) {
       const name = tag[2].toLowerCase();
-      if (tag[1]) { const index = active.lastIndexOf(name); if (index >= 0) active.splice(index, 1); }
+      if (name === "span") {
+        if (tag[1]) colors.pop();
+        else colors.push(tag[3].match(/\bdata-color=["'](#[\da-f]{6})["']/i)?.[1] || "");
+      } else if (tag[1]) { const index = active.lastIndexOf(name); if (index >= 0) active.splice(index, 1); }
       else active.push(name);
       continue;
     }
@@ -88,22 +91,22 @@ function richTextRuns(html) {
 
 function addPackageTerms(doc, packageTerms) {
   if (!Array.isArray(packageTerms?.sections) || !packageTerms.sections.length) return;
-  doc.addPage();
   addHeading(doc, "Package terms and conditions", "The terms below were saved with this package.");
   for (const section of packageTerms.sections) {
     addHeading(doc, section.title || "Package terms");
     if (!section.items?.length) {
-      doc.font("Program").fontSize(8.5).fillColor(muted).text("No terms listed.", left + 9, doc.y, { width: contentWidth - 9 });
+      doc.font("Program").fontSize(10.5).fillColor(muted).text("No terms listed.", left + 9, doc.y, { width: contentWidth - 9 });
       doc.moveDown(0.45);
       continue;
     }
-    for (const item of section.items) {
+    for (const [itemIndex, item] of section.items.entries()) {
       const runs = richTextRuns(item.html);
       if (!runs.length) continue;
-      const parts = [{ text: "•  ", bold: false, italic: false, underline: false }, ...runs];
+      const parts = [{ text: `${itemIndex + 1}.  `, bold: true, italic: false, underline: false, color: green }, ...runs];
       parts.forEach((run, index) => {
-        doc.font(run.bold ? "Program-Bold" : "Program").fontSize(8.5).fillColor(ink)
-          .text(run.text, { continued: index < parts.length - 1, underline: run.underline, lineGap: 1.7 });
+        doc.font(run.bold ? "Program-Bold" : "Program").fontSize(10.5).fillColor(run.color || ink)
+          .strokeColor(run.color || ink).lineWidth(0.18)
+          .text(run.text, { continued: index < parts.length - 1, underline: run.underline, oblique: run.italic ? 12 : false, fill: true, stroke: run.bold, lineGap: 1.7 });
       });
       doc.moveDown(0.32);
     }
@@ -119,7 +122,7 @@ function drawTable(doc, headers, rows, widths, alignRight = new Set()) {
     doc.rect(left, y, contentWidth, headerHeight).fill(ink);
     let x = left;
     headers.forEach((heading, index) => {
-      doc.font("Program-Bold").fontSize(7.6).fillColor("#ffffff").text(heading, x + padding, y + 8, { width: widths[index] - padding * 2, align: alignRight.has(index) ? "right" : "left", lineBreak: false, ellipsis: true });
+      doc.font("Program-Bold").fontSize(9.5).fillColor("#ffffff").text(heading, x + padding, y + 6, { width: widths[index] - padding * 2, align: alignRight.has(index) ? "right" : "left", lineBreak: false, ellipsis: true });
       x += widths[index];
     });
     doc.y = y + headerHeight;
@@ -127,14 +130,14 @@ function drawTable(doc, headers, rows, widths, alignRight = new Set()) {
   drawHeader();
   if (!rows.length) rows = [["No details recorded."]];
   for (const row of rows) {
-    const heights = headers.map((_, index) => doc.heightOfString(text(row[index]), { width: widths[index] - padding * 2, font: "Program", fontSize: 8 }));
+    const heights = headers.map((_, index) => doc.heightOfString(text(row[index]), { width: widths[index] - padding * 2, font: "Program", fontSize: 10 }));
     const rowHeight = Math.max(25, Math.max(...heights) + padding * 2);
     if (doc.y + rowHeight > pageHeight - bottom) drawHeaderAfterPage();
     const y = doc.y;
     doc.rect(left, y, contentWidth, rowHeight).fillColor("#ffffff").fillAndStroke("#ffffff", line);
     let x = left;
     headers.forEach((_, index) => {
-      doc.font("Program").fontSize(8).fillColor(ink).text(text(row[index]), x + padding, y + padding, { width: widths[index] - padding * 2, align: alignRight.has(index) ? "right" : "left" });
+      doc.font("Program").fontSize(10).fillColor(ink).text(text(row[index]), x + padding, y + padding, { width: widths[index] - padding * 2, align: alignRight.has(index) ? "right" : "left" });
       x += widths[index];
     });
     doc.y = y + rowHeight;
@@ -143,20 +146,40 @@ function drawTable(doc, headers, rows, widths, alignRight = new Set()) {
   function drawHeaderAfterPage() { doc.addPage(); drawHeader(); }
 }
 
-function applyPageBranding(doc, company, logo) {
+function imageBuffer(value) {
+  if (Buffer.isBuffer(value)) return value;
+  if (value?.buffer) return Buffer.from(value.buffer).subarray(0, value.position || value.buffer.length);
+  return null;
+}
+
+function addWatermark(doc, image, opacity) {
+  const x = doc.x, y = doc.y, pageWidth = doc.page.width, pageHeight = doc.page.height;
+  const source = doc.openImage(image);
+  const scale = Math.max(pageWidth / source.width, pageHeight / source.height);
+  const width = source.width * scale, height = source.height * scale;
+  doc.save().rect(0, 0, pageWidth, pageHeight).clip().opacity(opacity)
+    .image(image, (pageWidth - width) / 2, (pageHeight - height) / 2, { width, height }).restore();
+  doc.x = x;
+  doc.y = y;
+}
+
+function applyPageBranding(doc, company, logo, includeCompanyHeader, watermark, watermarkOpacity) {
   const range = doc.bufferedPageRange();
   for (let page = range.start; page < range.start + range.count; page++) {
     doc.switchToPage(page);
-    const y = 22;
-    if (logo) doc.image(logo, left, y, { fit: [75, 34] });
-    const offset = logo ? 88 : 0;
-    doc.font("Program-Bold").fontSize(9).fillColor(ink).text(text(company.name), left + offset, y + 1, { width: contentWidth - offset, align: "right" });
-    const contact = [company.phone, company.email, company.website].filter(Boolean).join("  •  ");
-    if (contact) doc.font("Program").fontSize(7).fillColor(muted).text(contact, left + offset, y + 14, { width: contentWidth - offset, align: "right" });
-    if (company.address) doc.font("Program").fontSize(7).fillColor(muted).text(company.address, left + offset, y + 25, { width: contentWidth - offset, align: "right", height: 20, ellipsis: true });
-    doc.moveTo(left, 64).lineTo(pageWidth - right, 64).strokeColor(gold).lineWidth(1.1).stroke();
+    if (watermark) addWatermark(doc, watermark, watermarkOpacity);
+    if (includeCompanyHeader) {
+      const y = 22;
+      if (logo) doc.image(logo, left, y, { fit: [75, 34] });
+      const offset = logo ? 88 : 0;
+      doc.font("Program-Bold").fontSize(10).fillColor(ink).text(text(company.name), left + offset, y + 1, { width: contentWidth - offset, align: "right" });
+      const contact = [company.phone, company.email, company.website].filter(Boolean).join("  •  ");
+      if (contact) doc.font("Program").fontSize(8).fillColor(muted).text(contact, left + offset, y + 14, { width: contentWidth - offset, align: "right" });
+      if (company.address) doc.font("Program").fontSize(8).fillColor(muted).text(company.address, left + offset, y + 25, { width: contentWidth - offset, align: "right", height: 20, ellipsis: true });
+      doc.moveTo(left, 64).lineTo(pageWidth - right, 64).strokeColor(gold).lineWidth(1.1).stroke();
+    }
     doc.moveTo(left, pageHeight - 39).lineTo(pageWidth - right, pageHeight - 39).strokeColor(line).lineWidth(0.6).stroke();
-    doc.font("Program").fontSize(7).fillColor(muted).text(`${company.name || "ETERNAL INDIA"}  ·  TOUR PROGRAM`, left, pageHeight - 30, { width: contentWidth / 2 });
+    if (includeCompanyHeader) doc.font("Program").fontSize(8).fillColor(muted).text(`${company.name || "ETERNAL INDIA"}  ·  TOUR PROGRAM`, left, pageHeight - 30, { width: contentWidth / 2 });
     doc.text(`Page ${page + 1} of ${range.count}`, pageWidth - right - contentWidth / 2, pageHeight - 30, { width: contentWidth / 2, align: "right" });
   }
   doc.switchToPage(range.start + range.count - 1);
@@ -164,7 +187,8 @@ function applyPageBranding(doc, company, logo) {
 
 export function tourProgramPdf(program) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margins: { top: 80, bottom, left, right }, bufferPages: true, info: { Title: `${program.programName} - Tour Itinerary`, Author: program.company?.name || "Eternal India", Subject: program.programId } });
+    const company = program.company || {}, includeCompanyHeader = program.showCompanyHeader ?? true;
+    const doc = new PDFDocument({ size: "A4", margins: { top: 80, bottom, left, right }, bufferPages: true, info: { Title: `${program.programName} - Tour Itinerary`, Author: includeCompanyHeader ? company.name || "Eternal India" : "Tour Program", Subject: program.programId } });
     const font = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
     doc.registerFont("Program", font).registerFont("Program-Bold", font);
     const chunks = [];
@@ -172,11 +196,10 @@ export function tourProgramPdf(program) {
     doc.on("error", reject);
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     try {
-      const company = program.company || {};
-      const binary = company.logoBytes;
-      const logo = binary ? Buffer.isBuffer(binary) ? binary : binary.buffer ? Buffer.from(binary.buffer).subarray(0, binary.position || binary.buffer.length) : Buffer.from(binary) : null;
-      doc.font("Program-Bold").fontSize(23).fillColor(ink).text(program.programName, left, 82, { width: contentWidth });
-      doc.moveDown(0.2).font("Program").fontSize(10).fillColor(muted).text(program.tourName, { width: contentWidth });
+      const logo = imageBuffer(company.logoBytes), watermark = imageBuffer(program.watermarkImage);
+      const watermarkOpacity = Math.max(5, Math.min(45, Number(program.watermarkOpacity) || 20)) / 100;
+      doc.font("Program-Bold").fontSize(25).fillColor(ink).text(program.programName, left, 82, { width: contentWidth, align: "center" });
+      doc.moveDown(0.2).font("Program").fontSize(12).fillColor(muted).text(program.tourName, { width: contentWidth, align: "center" });
       doc.moveDown(0.9);
       addHeading(doc, "Tour overview");
       addFacts(doc, [
@@ -192,8 +215,7 @@ export function tourProgramPdf(program) {
         const title = day.title && day.title !== `Day ${day.dayNo}` ? ` · ${day.title}` : "";
         addHeading(doc, `Day ${day.dayNo}${title}`, day.destination ? `Destination: ${day.destination}` : "Destination to be confirmed");
         if (day.requirements) {
-          addHeading(doc, "Day-wise requirements");
-          addRequirementPoints(doc, day.requirements);
+          addRequirementParagraph(doc, day.requirements);
         }
       }
       addHeading(doc, "Quotation options");
@@ -202,10 +224,10 @@ export function tourProgramPdf(program) {
       drawTable(doc, ["Hotel name", "Category", "Stay", "Destination"], (program.hotels || []).map((row) => [row.name, row.category, row.duration, row.destination]), [170, 100, 85, contentWidth - 355]);
       if (program.additionalNotes) {
         addHeading(doc, "Additional notes and requirements");
-        doc.font("Program").fontSize(9).fillColor(ink).text(program.additionalNotes, { width: contentWidth, paragraphGap: 4 });
+        addNotes(doc, program.additionalNotes);
       }
       addPackageTerms(doc, program.packageTerms);
-      applyPageBranding(doc, company, logo);
+      applyPageBranding(doc, company, logo, includeCompanyHeader, watermark, watermarkOpacity);
       doc.end();
     } catch (error) { reject(error); }
   });

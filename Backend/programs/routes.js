@@ -17,17 +17,49 @@ const validId = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(va
 const validKey = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const excluded = { "company.logoBytes": 0, requestHash: 0 };
-const publicRecord = (record) => {
-  if (!record) return record;
-  const { company, requestHash: _hash, ...rest } = record;
-  const { logoBytes: _logo, ...publicCompany } = company || {};
-  return { ...rest, company: publicCompany };
+const watermarkLimit = 1_500_000;
+const binaryBuffer = (value) => {
+  if (Buffer.isBuffer(value)) return value;
+  if (value?.buffer) return Buffer.from(value.buffer).subarray(0, value.position || value.buffer.length);
+  return null;
 };
-const projection = { ...excluded };
+const publicRecord = (record, includeWatermarkImage = false) => {
+  if (!record) return record;
+  const { company, requestHash: _hash, watermarkImage, ...rest } = record;
+  const { logoBytes: _logo, ...publicCompany } = company || {};
+  const image = includeWatermarkImage ? binaryBuffer(watermarkImage) : null;
+  return { ...rest, ...(includeWatermarkImage ? { watermarkImage: image ? `data:image/png;base64,${image.toString("base64")}` : "" } : {}), company: publicCompany };
+};
+const projection = { ...excluded, watermarkImage: 0 };
+const detailProjection = { ...excluded };
 const searchPattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const actorFor = (req) => req.staffAccount
   ? { type: "staff", id: req.staffAccount._id.toString(), staffId: req.employee._id.toString(), name: req.employee.name, employeeId: req.employee.employeeId }
   : { type: req.originalUrl.startsWith("/api/technical/") ? "technical" : "admin", id: req.admin._id.toString(), name: req.admin.name || req.admin.email, email: req.admin.email };
+
+async function normalizeWatermark(dataUrl) {
+  if (!dataUrl) return null;
+  const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+  if (!match) throw new Error("Use a PNG, JPEG or WebP watermark image.");
+  const bytes = Buffer.from(match[2], "base64");
+  if (bytes.length > watermarkLimit) throw new Error("The watermark image must be 1.5 MB or smaller.");
+  let metadata;
+  try { metadata = await sharp(bytes, { limitInputPixels: 16_000_000 }).metadata(); }
+  catch { throw new Error("The watermark image is invalid or could not be processed."); }
+  if (!["png", "jpeg", "webp"].includes(metadata.format) || metadata.format !== match[1] || !metadata.width || !metadata.height) {
+    throw new Error("The watermark image content does not match its file type.");
+  }
+  let image;
+  try {
+    image = await sharp(bytes, { limitInputPixels: 16_000_000 })
+      .rotate()
+      .resize(1200, 1200, { fit: "inside", withoutEnlargement: true })
+      .png({ palette: true, quality: 80, effort: 8 })
+      .toBuffer();
+  } catch { throw new Error("The watermark image could not be optimized."); }
+  if (image.length > watermarkLimit) throw new Error("The optimized watermark image is too large. Choose a simpler image.");
+  return image;
+}
 
 export function registerProgramRoutes({ app, management, db, requireAdmin, config, dataControl }) {
   const programs = db.collection(programCollection), settings = db.collection(programSettingsCollection), router = Router();
@@ -106,17 +138,20 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     res.set("Cache-Control", "private, no-store").json({ packageTerms: { version: saved.version, sections: saved.sections, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy } });
   }
   async function detail(req, res) {
-    const id = validId(req.params.id), record = id && await programs.findOne({ _id: id }, { projection });
+    const id = validId(req.params.id), record = id && await programs.findOne({ _id: id }, { projection: detailProjection });
     if (!record) return res.status(404).json({ message: "Tour program not found." });
-    res.set("Cache-Control", "private, no-store").json({ program: publicRecord(record) });
+    res.set("Cache-Control", "private, no-store").json({ program: publicRecord(record, true) });
   }
   async function create(req, res) {
     if (!validKey(req.body?.requestKey)) return res.status(400).json({ message: "Reopen the tour program editor and try again." });
     const payloadHash = hash(JSON.stringify({ ...req.body, requestKey: undefined }));
     const previous = await programs.findOne({ requestKey: req.body.requestKey }, { projection: { "company.logoBytes": 0 } });
-    if (previous) return previous.requestHash === payloadHash ? res.json({ program: publicRecord(previous) }) : res.status(409).json({ message: "This save request was already used for different content. Reopen the saved program before editing." });
-    const { fields, errors } = validateProgram(req.body);
+    if (previous) return previous.requestHash === payloadHash ? res.json({ program: publicRecord(previous, true) }) : res.status(409).json({ message: "This save request was already used for different content. Reopen the saved program before editing." });
+    const { fields: validatedFields, errors } = validateProgram(req.body);
     if (Object.keys(errors).length) return res.status(400).json({ message: "Please check the highlighted tour program details.", errors });
+    let fields;
+    try { fields = { ...validatedFields, watermarkImage: await normalizeWatermark(validatedFields.watermarkImage) }; }
+    catch (error) { return res.status(400).json({ message: error.message || "The watermark image could not be processed." }); }
     const now = new Date(), actor = actorFor(req), year = now.getFullYear();
     const counter = await db.collection("tour_program_counters").findOneAndUpdate({ _id: String(year) }, { $inc: { sequence: 1 } }, { upsert: true, returnDocument: "after" });
     const activeTerms = await packageTerms();
@@ -139,17 +174,20 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     catch (error) {
       if (error.code !== 11000) throw error;
       const retry = await programs.findOne({ requestKey: req.body.requestKey }, { projection: { "company.logoBytes": 0 } });
-      if (retry?.requestHash === payloadHash) return res.json({ program: publicRecord(retry) });
+      if (retry?.requestHash === payloadHash) return res.json({ program: publicRecord(retry, true) });
       return res.status(409).json({ message: "A program already used this save request. Refresh the program list and try again." });
     }
-    res.status(201).json({ program: publicRecord(record) });
+    res.status(201).json({ program: publicRecord(record, true) });
   }
   async function update(req, res) {
     const id = validId(req.params.id), current = id && await programs.findOne({ _id: id }, { projection });
     if (!current) return res.status(404).json({ message: "Tour program not found." });
     if (!Number.isInteger(req.body?.version) || req.body.version !== current.version) return res.status(409).json({ message: "This tour program changed. Refresh it before saving." });
-    const { fields, errors } = validateProgram(req.body);
+    const { fields: validatedFields, errors } = validateProgram(req.body);
     if (Object.keys(errors).length) return res.status(400).json({ message: "Please check the highlighted tour program details.", errors });
+    let fields;
+    try { fields = { ...validatedFields, watermarkImage: await normalizeWatermark(validatedFields.watermarkImage) }; }
+    catch (error) { return res.status(400).json({ message: error.message || "The watermark image could not be processed." }); }
     const now = new Date(), actor = actorFor(req), version = current.version + 1;
     const updated = await programs.findOneAndUpdate(
       { _id: current._id, version: current.version },
@@ -157,7 +195,7 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
       { returnDocument: "after", projection },
     );
     if (!updated) return res.status(409).json({ message: "This tour program changed. Refresh it before saving." });
-    res.json({ program: publicRecord(updated) });
+    res.json({ program: publicRecord({ ...updated, watermarkImage: fields.watermarkImage }, true) });
   }
   async function remove(req, res) {
     const id = validId(req.params.id);

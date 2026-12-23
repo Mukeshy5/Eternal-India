@@ -130,7 +130,7 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
   app.use(["/api/admin/vouchers", "/api/technical/vouchers", "/api/staff/vouchers"], express.json({ limit: "64kb" }));
   app.use(["/api/invoices", "/api/admin/invoices", "/api/technical/invoices"], express.json({ limit: "64kb" }));
   app.use(["/api/admin/letters", "/api/technical/letters"], express.json({ limit: "128kb" }));
-  app.use(["/api/admin/programs", "/api/technical/programs", "/api/staff/programs", "/api/admin/program-settings", "/api/technical/program-settings", "/api/staff/program-settings"], express.json({ limit: "4mb" }));
+  app.use(["/api/admin/programs", "/api/technical/programs", "/api/staff/programs", "/api/admin/program-settings", "/api/technical/program-settings", "/api/staff/program-settings"], express.json({ limit: "6mb" }));
   app.use("/api/technical/data-control", express.json({ limit: "128kb" }));
   app.use(express.json({ limit: "16kb" }));
 

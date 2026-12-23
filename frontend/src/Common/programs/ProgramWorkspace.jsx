@@ -5,9 +5,24 @@ import { downloadProgram, programFile } from "./programClient";
 import "./programs.css";
 
 const newDay = (number) => ({ dayNo: number, title: `Day ${number}`, destination: "", requirements: "", activities: "", travelDetails: "", additionalDetails: "", notes: "" });
-const blank = (company) => ({ programName: "", tourName: "", startDate: "", duration: { days: 1, nights: 0 }, destinations: [], travellers: 2, days: [newDay(1)], quotations: [], hotels: [], additionalNotes: "", status: "draft", company });
+const termColors = ["#173b35", "#28664f", "#9a552e", "#783d58", "#3e5f91", "#59636b"];
+const normalizeTermColor = (value) => {
+  const raw = String(value || "").trim().toLowerCase();
+  if (termColors.includes(raw)) return raw;
+  const rgb = raw.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/);
+  if (!rgb) return "";
+  const hex = `#${rgb.slice(1).map((part) => Math.min(255, Number(part)).toString(16).padStart(2, "0")).join("")}`;
+  return termColors.includes(hex) ? hex : "";
+};
+const blank = (company) => ({ programName: "", tourName: "", startDate: "", duration: { days: 1, nights: 0 }, destinations: [], travellers: 2, days: [newDay(1)], quotations: [], hotels: [], additionalNotes: "", showCompanyHeader: false, watermarkImage: "", watermarkOpacity: 20, status: "draft", company });
 const dateTime = (value) => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value)) : "—";
 const rupees = (paise) => paise === null || paise === undefined ? "" : (Number(paise) / 100).toFixed(2);
+const readWatermarkFile = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("The watermark image could not be read."));
+  reader.onerror = () => reject(reader.error || new Error("The watermark image could not be read."));
+  reader.readAsDataURL(file);
+});
 
 export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
   const [data, setData] = useState(null), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
@@ -31,9 +46,29 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
   function startNew() {
     setForm(blank(data?.company || {})); setEditing(null); setRequestKey(crypto.randomUUID()); setDirty(true); setError(""); setNotice("");
   }
-  function editProgram(program) {
-    setForm({ ...program, duration: { ...program.duration }, days: (program.days || []).map((day) => ({ ...day })), quotations: (program.quotations || []).map((row) => ({ ...row, costPerPerson: rupees(row.costPerPersonPaise) })), hotels: (program.hotels || []).map((row) => ({ ...row })) });
-    setEditing(program); setDirty(false); setError(""); setNotice("");
+  async function editProgram(program) {
+    if (busy) return;
+    setBusy(true); setError(""); setNotice("");
+    const controller = new AbortController(); active.current = controller;
+    try {
+      const { program: record } = await api(`${apiBase}/programs/${program._id}`, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setForm({ ...record, duration: { ...record.duration }, days: (record.days || []).map((day) => ({ ...day })), quotations: (record.quotations || []).map((row) => ({ ...row, costPerPerson: rupees(row.costPerPersonPaise) })), hotels: (record.hotels || []).map((row) => ({ ...row })), showCompanyHeader: record.showCompanyHeader ?? true, watermarkImage: record.watermarkImage || "", watermarkOpacity: record.watermarkOpacity ?? 20 });
+        setEditing(record); setDirty(false); setError(""); setNotice("");
+      }
+    } catch (failure) { if (!controller.signal.aborted) { setError(failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } }
+    finally { if (!controller.signal.aborted) setBusy(false); }
+  }
+  async function selectWatermark(event) {
+    const input = event.currentTarget, file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) { setError("Choose a PNG, JPEG or WebP image for the watermark."); return; }
+    if (file.size > 1_500_000) { setError("The watermark image must be 1.5 MB or smaller."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try { change("watermarkImage", await readWatermarkFile(file)); }
+    catch (failure) { setError(failure.message || "The watermark image could not be read."); }
+    finally { setBusy(false); }
   }
   function cancelEdit() {
     if (dirty && !window.confirm("Discard the unsaved tour program changes?")) return;
@@ -112,17 +147,35 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
   async function save(nextStatus) {
     if (lock.current || !form) return;
     lock.current = true; setBusy(true); setError(""); setNotice("");
+    let previewWindow = null;
+    if (permissions.has("export")) {
+      try { previewWindow = window.open("about:blank", "_blank"); } catch { /* The program can still be saved if the browser blocks preview windows. */ }
+    }
+    if (previewWindow) previewWindow.opener = null;
     const controller = new AbortController(); active.current = controller;
     const payload = { ...form, status: nextStatus, requestKey, version: editing?.version };
     try {
       const result = await api(`${apiBase}/programs${editing ? `/${editing._id}` : ""}`, { method: editing ? "PATCH" : "POST", body: JSON.stringify(payload), signal: controller.signal });
       if (!controller.signal.aborted) {
         const record = result.program;
-        if (!editing && !permissions.has("edit")) { setForm(null); setEditing(null); }
-        else { setEditing(record); setForm({ ...record, quotations: (record.quotations || []).map((row) => ({ ...row, costPerPerson: rupees(row.costPerPersonPaise) })) }); }
-        setRequestKey(record.requestKey || crypto.randomUUID()); setDirty(false); setNotice(nextStatus === "saved" ? "Tour program saved." : "Draft saved."); setRefresh((value) => value + 1);
+        setForm(blank(record.company || data?.company || {})); setEditing(null); setRequestKey(crypto.randomUUID()); setDirty(false); setNotice(nextStatus === "saved" ? "Tour program saved. A fresh form is ready for the next program." : "Draft saved. A fresh form is ready for the next program."); setRefresh((value) => value + 1);
+        if (previewWindow) {
+          try {
+            const blob = await programFile(`${apiBase}/programs/${record._id}/pdf`, controller.signal);
+            if (!controller.signal.aborted) {
+              const url = URL.createObjectURL(blob);
+              previewWindow.location.replace(url);
+              window.setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+            } else previewWindow.close();
+          } catch (failure) {
+            previewWindow.close();
+            if (!controller.signal.aborted) setError(`The program was saved, but its preview could not be opened. ${failure.message}`);
+          }
+        } else if (permissions.has("export")) {
+          setNotice((current) => `${current} Allow pop-ups to open the PDF preview automatically.`);
+        }
       }
-    } catch (failure) { if (!controller.signal.aborted) { setError(Object.values(failure.errors || {}).join(" ") || failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } }
+    } catch (failure) { previewWindow?.close(); if (!controller.signal.aborted) { setError(Object.values(failure.errors || {}).join(" ") || failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } }
     finally { lock.current = false; if (!controller.signal.aborted) setBusy(false); }
   }
   async function remove(program) {
@@ -181,7 +234,7 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
 
   useEffect(() => () => active.current?.abort(), []);
   const company = form?.company || data?.company || {};
-  if (form) return <ProgramEditor form={form} company={company} currentPackageTerms={data?.packageTerms} editing={editing} busy={busy} error={error} notice={notice} dirty={dirty} permissions={permissions} onChange={change} onDayChange={changeDay} onDayCountChange={changeDayCount} onAddDay={addDay} onRemoveDay={removeDay} onMoveDay={moveDay} onAddQuotation={addQuotation} onQuotationChange={changeQuotation} onRemoveQuotation={removeQuotation} onAddHotel={addHotel} onHotelChange={changeHotel} onRemoveHotel={removeHotel} onSave={save} onCancel={cancelEdit} />;
+  if (form) return <ProgramEditor form={form} company={company} currentPackageTerms={data?.packageTerms} editing={editing} busy={busy} error={error} notice={notice} dirty={dirty} permissions={permissions} onChange={change} onWatermarkFile={selectWatermark} onDayChange={changeDay} onDayCountChange={changeDayCount} onAddDay={addDay} onRemoveDay={removeDay} onMoveDay={moveDay} onAddQuotation={addQuotation} onQuotationChange={changeQuotation} onRemoveQuotation={removeQuotation} onAddHotel={addHotel} onHotelChange={changeHotel} onRemoveHotel={removeHotel} onSave={save} onCancel={cancelEdit} />;
   if (termsEditing) return <PackageTermsEditor sections={termsDraft} version={data?.packageTerms?.version} busy={busy} dirty={termsDirty} error={error} notice={notice} onSectionChange={changeTermSection} onItemChange={changeTermItem} onAddItem={addTermItem} onRemoveItem={removeTermItem} onSave={() => void saveTerms()} onReset={() => void saveTerms(true)} onCancel={cancelTermsEdit} />;
   return <section className="programs-workspace">
     <header className="programs-heading"><div><span className="programs-eyebrow">ETERNAL INDIA / OPERATIONS</span><h1>Tour Program Management</h1><p>Plan day-wise itineraries, accommodation and quotation options.</p></div><div className="program-heading-actions">{permissions.has("manageTerms") && <button type="button" disabled={busy || loading} onClick={editTerms}>Edit package terms</button>}{permissions.has("create") && <button className="program-primary" disabled={busy} onClick={startNew}>+ Create tour program</button>}</div></header>
@@ -198,7 +251,7 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
   </section>;
 }
 
-function ProgramEditor({ form, company, currentPackageTerms, editing, busy, error, notice, dirty, permissions, onChange, onDayChange, onDayCountChange, onAddDay, onRemoveDay, onMoveDay, onAddQuotation, onQuotationChange, onRemoveQuotation, onAddHotel, onHotelChange, onRemoveHotel, onSave, onCancel }) {
+function ProgramEditor({ form, company, currentPackageTerms, editing, busy, error, notice, dirty, permissions, onChange, onWatermarkFile, onDayChange, onDayCountChange, onAddDay, onRemoveDay, onMoveDay, onAddQuotation, onQuotationChange, onRemoveQuotation, onAddHotel, onHotelChange, onRemoveHotel, onSave, onCancel }) {
   const canSave = permissions.has(editing ? "edit" : "create");
   const packageTerms = editing ? form.packageTerms : currentPackageTerms;
   return <section className="programs-workspace program-editor">
@@ -209,12 +262,29 @@ function ProgramEditor({ form, company, currentPackageTerms, editing, busy, erro
       <section className="program-form-card"><div className="program-card-heading"><div><span>TOUR DETAILS</span><h2>Enter tour details</h2></div></div><div className="program-form-grid"><label>Tour name<input required maxLength={160} value={form.tourName} onChange={(event) => onChange("tourName", event.target.value)} placeholder="Enter tour name" /></label><label>Program title<input required maxLength={160} value={form.programName} onChange={(event) => onChange("programName", event.target.value)} placeholder="Enter package or program title" /></label><label>Tour starting date <small>(optional)</small><input type="date" value={form.startDate} onChange={(event) => onChange("startDate", event.target.value)} /></label><label>Number of travellers<input type="number" min="1" max="100000" value={form.travellers} onChange={(event) => onChange("travellers", Number(event.target.value))} /></label></div></section>
       <section className="program-form-card"><div className="program-card-heading"><div><span>TOUR DURATION</span><h2>Select days and nights</h2><p>Choosing a day count creates or removes the matching day entries below.</p></div></div><div className="program-form-grid program-duration-grid"><label>Total tour days<select value={form.duration.days} onChange={(event) => onDayCountChange(Number(event.target.value))}>{Array.from({ length: 180 }, (_, index) => index + 1).map((days) => <option key={days} value={days}>{days} {days === 1 ? "day" : "days"}</option>)}</select></label><label>Total nights<select value={form.duration.nights} onChange={(event) => onChange("duration", { ...form.duration, nights: Number(event.target.value) })}>{Array.from({ length: form.duration.days + 1 }, (_, nights) => nights).map((nights) => <option key={nights} value={nights}>{nights} {nights === 1 ? "night" : "nights"}</option>)}</select></label></div></section>
       <section className="program-form-card"><div className="program-card-heading"><div><span>DESTINATIONS</span><h2>Tour route</h2><p>Add the destinations included in this package.</p></div></div><div className="program-destination-list">{(form.destinations || []).map((destination, index) => <div className="program-destination-row" key={`destination-${index}`}><label>Tour destination {index + 1}<input maxLength={100} value={destination} placeholder="e.g. Jaipur" onChange={(event) => onChange("destinations", form.destinations.map((item, i) => i === index ? event.target.value : item))} /></label><button type="button" className="program-danger" disabled={busy} onClick={() => onChange("destinations", form.destinations.filter((_, i) => i !== index))}>Remove</button></div>)}<button type="button" disabled={busy || (form.destinations || []).length >= 30} onClick={() => onChange("destinations", [...(form.destinations || []), ""])}>+ Add destination</button></div></section>
-      <section className="program-form-card"><div className="program-card-heading"><div><span>DAY BY DAY</span><h2>Tour itinerary</h2><p>{form.days.length} day entries · Add requirements and destination details for each day.</p></div><button type="button" disabled={busy || form.days.length >= 180} onClick={onAddDay}>+ Add day</button></div><div className="program-days">{form.days.map((day, index) => <article className="program-day-card" key={`${index}:${day.dayNo}`}><header><div><span>DAY {day.dayNo}</span></div><div className="program-day-actions"><button type="button" title="Move earlier" aria-label={`Move ${day.title || `Day ${day.dayNo}`} earlier`} disabled={busy || index === 0} onClick={() => onMoveDay(index, -1)}>↑</button><button type="button" title="Move later" aria-label={`Move ${day.title || `Day ${day.dayNo}`} later`} disabled={busy || index === form.days.length - 1} onClick={() => onMoveDay(index, 1)}>↓</button><button type="button" className="program-danger" disabled={busy || form.days.length <= 1} onClick={() => onRemoveDay(index)}>Delete</button></div></header><div className="program-form-grid"><label>Day-wise requirements<textarea rows="3" maxLength={3000} value={day.requirements || ""} onChange={(event) => onDayChange(index, "requirements", event.target.value)} placeholder="Enter each requirement on a new line for a clean, bulleted printout" /></label><label>Day destination<input maxLength={120} value={day.destination || ""} onChange={(event) => onDayChange(index, "destination", event.target.value)} placeholder="Destination or city" /></label></div></article>)}</div></section>
+      <section className="program-form-card">
+        <div className="program-card-heading"><div><span>DAY BY DAY</span><h2>Tour itinerary</h2><p>{form.days.length} day entries · Add requirements and destination details for each day.</p></div><button type="button" disabled={busy || form.days.length >= 180} onClick={onAddDay}>+ Add day</button></div>
+        <div className="program-days">{form.days.map((day, index) => <article className="program-day-card" key={`${index}:${day.dayNo}`}>
+          <header><div><span>DAY {day.dayNo}</span></div><div className="program-day-actions"><button type="button" title="Move earlier" aria-label={`Move ${day.title || `Day ${day.dayNo}`} earlier`} disabled={busy || index === 0} onClick={() => onMoveDay(index, -1)}>↑</button><button type="button" title="Move later" aria-label={`Move ${day.title || `Day ${day.dayNo}`} later`} disabled={busy || index === form.days.length - 1} onClick={() => onMoveDay(index, 1)}>↓</button><button type="button" className="program-danger" disabled={busy || form.days.length <= 1} onClick={() => onRemoveDay(index)}>Delete</button></div></header>
+          <div className="program-form-grid"><label>Day-wise requirements<textarea rows="3" maxLength={3000} value={day.requirements || ""} onChange={(event) => onDayChange(index, "requirements", event.target.value)} placeholder="Enter each requirement on a new line for a clean, full-width printout" /></label><label>Day destination<input maxLength={120} value={day.destination || ""} onChange={(event) => onDayChange(index, "destination", event.target.value)} placeholder="Destination or city" /></label></div>
+        </article>)}</div>
+      </section>
+      <section className="program-form-card">
+        <div className="program-card-heading"><div><span>PDF DESIGN</span><h2>PDF layout and watermark</h2><p>The program title is centered and day requirements use the full text width.</p></div></div>
+        <div className="program-pdf-options">
+          <label className="program-checkbox-row"><input type="checkbox" checked={Boolean(form.showCompanyHeader)} onChange={(event) => onChange("showCompanyHeader", event.target.checked)} /><span><strong>Include company branding in the PDF header</strong><small>Show the company logo, name and contact details at the top of each page.</small></span></label>
+          <div className="program-watermark-grid">
+            <label>Upload watermark image<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={onWatermarkFile} /><small>PNG, JPEG or WebP; maximum 1.5 MB. It covers the full page on every page of the PDF preview and printout.</small></label>
+            <label className="program-watermark-opacity">Watermark darkness<input type="range" min="5" max="45" step="5" value={form.watermarkOpacity} disabled={busy || !form.watermarkImage} onChange={(event) => onChange("watermarkOpacity", Number(event.target.value))} /><small>Light 5% <span>{form.watermarkOpacity}%</span> Dark 45%</small></label>
+          </div>
+          {form.watermarkImage && <div className="program-watermark-preview"><img src={form.watermarkImage} alt="Current watermark preview" /><button type="button" disabled={busy} onClick={() => onChange("watermarkImage", "")}>Remove watermark</button></div>}
+        </div>
+      </section>
       <section className="program-form-card"><div className="program-card-heading"><div><span>PRICING OPTIONS</span><h2>Quotation table</h2></div><button type="button" disabled={busy || form.quotations.length >= 100} onClick={onAddQuotation}>+ Add quotation row</button></div><div className="program-table-wrap"><table className="program-edit-table"><thead><tr><th>Number of persons</th><th>Cost per person (INR)</th><th>Transportation</th><th /></tr></thead><tbody>{form.quotations.map((row, index) => <tr key={index}><td><input type="number" min="1" max="100000" value={row.persons} onChange={(event) => onQuotationChange(index, "persons", Number(event.target.value))} /></td><td><input type="number" min="0" step="0.01" value={row.costPerPerson} onChange={(event) => onQuotationChange(index, "costPerPerson", event.target.value)} /></td><td><input maxLength={300} value={row.transportation} placeholder="Coach, train or flight" onChange={(event) => onQuotationChange(index, "transportation", event.target.value)} /></td><td><button type="button" className="program-danger" disabled={busy} onClick={() => onRemoveQuotation(index)}>Delete</button></td></tr>)}</tbody></table></div>{!form.quotations.length && <p className="program-empty">Add a quotation option when pricing is ready.</p>}</section>
       <section className="program-form-card"><div className="program-card-heading"><div><span>ACCOMMODATION</span><h2>Hotel details</h2></div><button type="button" disabled={busy || form.hotels.length >= 100} onClick={onAddHotel}>+ Add hotel</button></div><div className="program-table-wrap"><table className="program-edit-table"><thead><tr><th>Hotel name</th><th>Category</th><th>Duration of stay</th><th>Destination</th><th /></tr></thead><tbody>{form.hotels.map((row, index) => <tr key={index}><td><input maxLength={180} value={row.name} onChange={(event) => onHotelChange(index, "name", event.target.value)} /></td><td><select value={row.category} onChange={(event) => onHotelChange(index, "category", event.target.value)}><option value="">Choose category</option>{["3 Star", "4 Star", "5 Star", "Luxury", "Other"].map((category) => <option key={category}>{category}</option>)}</select></td><td><input maxLength={80} value={row.duration} placeholder="2 nights" onChange={(event) => onHotelChange(index, "duration", event.target.value)} /></td><td><input maxLength={120} value={row.destination} onChange={(event) => onHotelChange(index, "destination", event.target.value)} /></td><td><button type="button" className="program-danger" disabled={busy} onClick={() => onRemoveHotel(index)}>Delete</button></td></tr>)}</tbody></table></div>{!form.hotels.length && <p className="program-empty">Add hotel arrangements for this tour.</p>}</section>
       {editing?.history?.length > 0 && <section className="program-form-card"><div className="program-card-heading"><div><span>RECORD ACTIVITY</span><h2>Program edit history</h2></div></div><ol className="program-history">{[...editing.history].reverse().map((entry) => <li key={entry.version}><strong>Version {entry.version}</strong><span>{entry.action === "created" ? "Created" : "Updated"} as {entry.status}</span><small>{dateTime(entry.at)} · {entry.by?.name || entry.by?.email || "Team member"}</small></li>)}</ol></section>}
       <section className="program-form-card"><div className="program-card-heading"><div><span>BOTTOM DETAILS</span><h2>Additional notes and requirements</h2><p>These notes appear before the package terms in the generated document.</p></div></div><label className="program-full-label">Additional notes<textarea rows="5" maxLength={12000} value={form.additionalNotes} onChange={(event) => onChange("additionalNotes", event.target.value)} placeholder="Add any extra booking details or requirements for this package." /></label></section>
-      <section className="program-form-card program-package-terms-preview"><div className="program-card-heading"><div><span>FINAL DOCUMENT SECTION</span><h2>Package terms and conditions</h2><p>These details appear at the bottom of the generated tour program and PDF.</p></div><span className="program-terms-version">{packageTerms?.version ? `Version ${packageTerms.version}` : "No saved terms"}</span></div>
+      <section className="program-form-card program-package-terms-preview"><div className="program-card-heading"><div><span>FINAL DOCUMENT SECTION</span><h2>Package terms and conditions</h2><p>These terms continue immediately after the last program section in the PDF.</p></div><span className="program-terms-version">{packageTerms?.version ? `Version ${packageTerms.version}` : "No saved terms"}</span></div>
         {packageTerms?.sections?.length ? <div className="program-terms-preview-sections">{packageTerms.sections.map((section) => <section key={section.key}><h3>{section.title}</h3>{section.items.length ? <ol>{section.items.map((item, index) => <li key={item.id || `${section.key}-${index}`}><span dangerouslySetInnerHTML={{ __html: cleanTermsMarkup(item.html) }} /></li>)}</ol> : <p className="program-empty">No points in this section.</p>}</section>)}</div> : <p className="program-empty">This saved program has no terms snapshot. New programs use the current package terms version automatically.</p>}
       </section>
       <footer className="program-editor-actions"><span>{dirty ? "Unsaved changes" : editing ? `Last updated ${dateTime(editing.updatedAt)}` : "Changes are saved only when you choose an action."}</span><div><button type="button" disabled={busy || !canSave} onClick={() => onSave("draft")}>{busy ? "Saving…" : "Save draft"}</button><button type="button" className="program-primary" disabled={busy || !canSave} onClick={() => onSave("saved")}>{busy ? "Saving…" : "Save program"}</button></div></footer>
@@ -224,7 +294,7 @@ function ProgramEditor({ form, company, currentPackageTerms, editing, busy, erro
 
 function cleanTermsMarkup(markup) {
   const parsed = new DOMParser().parseFromString(String(markup || ""), "text/html");
-  const allowed = new Set(["b", "strong", "i", "em", "u", "br"]);
+  const allowed = new Set(["b", "strong", "i", "em", "u", "br", "span"]);
   const escape = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const render = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return escape(node.nodeValue || "");
@@ -232,6 +302,10 @@ function cleanTermsMarkup(markup) {
     const tag = node.tagName.toLowerCase(), children = [...node.childNodes].map(render).join("");
     if (tag === "br") return "<br>";
     if (tag === "p" || tag === "div") return `${children}<br>`;
+    if (tag === "span") {
+      const color = normalizeTermColor(node.getAttribute("data-color") || node.style.color);
+      return color ? `<span data-color="${color}">${children}</span>` : children;
+    }
     return allowed.has(tag) ? `<${tag}>${children}</${tag}>` : children;
   };
   return [...parsed.body.childNodes].map(render).join("").replace(/(?:<br>)+$/g, "").slice(0, 1600);
@@ -258,11 +332,25 @@ function RichTextField({ value, onChange, disabled, label }) {
     if (raw !== safe) event.currentTarget.innerHTML = safe;
     onChange(safe);
   }
+  function formatColor(color) {
+    if (!editor.current || disabled) return;
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed || !editor.current.contains(selection.anchorNode) || !editor.current.contains(selection.focusNode)) return;
+    const range = selection.getRangeAt(0), span = document.createElement("span");
+    span.dataset.color = color;
+    span.append(range.extractContents());
+    range.insertNode(span);
+    selection.removeAllRanges();
+    const next = document.createRange(); next.selectNodeContents(span); selection.addRange(next);
+    input({ currentTarget: editor.current });
+  }
   return <div className="program-rich-field">
     <div className="program-rich-toolbar" role="toolbar" aria-label={`${label} formatting`}>
       <button type="button" disabled={disabled} aria-label="Bold" title="Bold" onMouseDown={(event) => event.preventDefault()} onClick={() => format("bold")}><strong>B</strong></button>
       <button type="button" disabled={disabled} aria-label="Italic" title="Italic" onMouseDown={(event) => event.preventDefault()} onClick={() => format("italic")}><em>I</em></button>
       <button type="button" disabled={disabled} aria-label="Underline" title="Underline" onMouseDown={(event) => event.preventDefault()} onClick={() => format("underline")}><u>U</u></button>
+      <span className="program-rich-color-label">Text color</span>
+      {termColors.map((color, index) => <button key={color} type="button" className="program-rich-color-button" disabled={disabled} aria-label={`Set text color ${index + 1}`} title={`Text color ${color}`} onMouseDown={(event) => event.preventDefault()} onClick={() => formatColor(color)}><span style={{ backgroundColor: color }} /></button>)}
     </div>
     <div ref={editor} className="program-rich-editor" role="textbox" aria-label={label} aria-multiline="true" contentEditable={!disabled} suppressContentEditableWarning dangerouslySetInnerHTML={{ __html: cleanTermsMarkup(value) }} onInput={input} />
   </div>;

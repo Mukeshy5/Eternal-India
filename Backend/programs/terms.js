@@ -15,8 +15,13 @@ function cleanRichHtml(value) {
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
     .replace(/<\/?(?:p|div)\b[^>]*>/gi, "<br>")
     .replace(/<br\s*\/?>/gi, "<br>")
+    .replace(/<span\b([^>]*)>/gi, (_, attributes) => {
+      const color = attributes.match(/\bdata-color\s*=\s*["'](#[\da-f]{6})["']/i)?.[1]?.toLowerCase();
+      return color ? `<span data-color="${color}">` : "";
+    })
+    .replace(/<\/span\s*>/gi, "</span>")
     .replace(/<(\/?)\s*(b|strong|i|em|u)\b[^>]*>/gi, (_, closing, tag) => `<${closing}${tag.toLowerCase()}>`)
-    .replace(/<\/?(?:b|strong|i|em|u)\s*>|<br>/gi, (tag) => {
+    .replace(/<\/?(?:b|strong|i|em|u)\s*>|<span data-color="#[\da-f]{6}">|<\/span>|<br>/gi, (tag) => {
       const index = preserved.push(tag) - 1;
       return `\uE000${index}\uE001`;
     })

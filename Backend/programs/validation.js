@@ -15,6 +15,7 @@ const strings = (value, maxItems, maxLength) => Array.isArray(value)
   ? value.slice(0, maxItems).map((entry) => clean(entry, maxLength)).filter(Boolean)
   : [];
 const dateValid = (value) => !value || typeof value === "string" && validStartDate(value);
+const watermarkDataUrl = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export function validateProgram(body) {
   const errors = {}, input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
@@ -29,6 +30,14 @@ export function validateProgram(body) {
   if (nights === null || days !== null && nights > days) errors.durationNights = "Choose a valid number of nights that does not exceed the number of days.";
   const travellers = asInteger(input.travellers, 1, 100000);
   if (travellers === null) errors.travellers = "Enter a traveller count from 1 to 100,000.";
+  const showCompanyHeader = input.showCompanyHeader === undefined ? true : input.showCompanyHeader;
+  if (typeof showCompanyHeader !== "boolean") errors.showCompanyHeader = "Choose whether to include company details in the PDF.";
+  const watermarkOpacity = input.watermarkOpacity === undefined ? 20 : asInteger(input.watermarkOpacity, 5, 45);
+  if (watermarkOpacity === null) errors.watermarkOpacity = "Set watermark darkness between 5% and 45%.";
+  const watermarkImage = input.watermarkImage === undefined ? "" : input.watermarkImage;
+  if (typeof watermarkImage !== "string") errors.watermarkImage = "Choose a valid watermark image.";
+  else if (watermarkImage.length > 2_100_000) errors.watermarkImage = "The watermark image is too large.";
+  else if (watermarkImage && !watermarkDataUrl.test(watermarkImage)) errors.watermarkImage = "Use a PNG, JPEG or WebP watermark image.";
   const destinations = strings(input.destinations, 30, 100);
   if (input.destinations !== undefined && !Array.isArray(input.destinations)) errors.destinations = "Enter destinations as a list.";
   if (status === "saved" && !destinations.length) errors.destinations = "Add at least one destination before saving the tour program.";
@@ -73,7 +82,7 @@ export function validateProgram(body) {
   const additionalNotes = clean(input.additionalNotes, 12000);
   if (input.additionalNotes !== undefined && typeof input.additionalNotes !== "string") errors.additionalNotes = "Enter additional notes as text.";
   return {
-    fields: { programName, tourName, startDate: input.startDate || "", duration: { days: days ?? 1, nights: nights ?? 0 }, destinations, travellers: travellers ?? 1, days: itineraryDays, quotations, hotels, additionalNotes, status },
+    fields: { programName, tourName, startDate: input.startDate || "", duration: { days: days ?? 1, nights: nights ?? 0 }, destinations, travellers: travellers ?? 1, days: itineraryDays, quotations, hotels, additionalNotes, showCompanyHeader: typeof showCompanyHeader === "boolean" ? showCompanyHeader : true, watermarkImage: typeof watermarkImage === "string" ? watermarkImage : "", watermarkOpacity: watermarkOpacity ?? 20, status },
     errors,
   };
 }
