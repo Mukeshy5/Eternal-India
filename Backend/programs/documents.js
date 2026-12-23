@@ -255,7 +255,7 @@ export function tourProgramPdf(program) {
       }
       addHeading(doc, "Total package cost");
       drawTable(doc, ["Persons", "Cost per person", "Transportation"], (program.quotations || []).map((row) => [row.persons, money(row.costPerPersonPaise), row.transportation || "—"]), [90, 175, contentWidth - 265], new Set([0, 1]), "No package cost details recorded.");
-      addHeading(doc, "Hotel arrangements");
+      addHeading(doc, "Hotel To Be Used");
       drawTable(doc, ["Hotel name", "Category", "Stay", "Destination"], (program.hotels || []).map((row) => [row.name, row.category, row.duration, row.destination]), [170, 100, 85, contentWidth - 355]);
       if (program.additionalNotes) {
         addHeading(doc, "Additional notes and requirements");
