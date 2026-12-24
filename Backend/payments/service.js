@@ -10,27 +10,34 @@ export function validSignature(message, signature, secret) {
   return timingSafeEqual(createHmac("sha256", secret).update(message).digest(), Buffer.from(signature, "hex"));
 }
 
-export function createPaymentService({ db, config, gateway: injectedGateway }) {
-  const settings = config.payments || { minAmount: 100, maxAmount: 50000000, mode: "test" };
+export function createPaymentService({ db, config, gateway: injectedGateway, settingsStore }) {
+  const environment = config.payments || { keyId: "", keySecret: "", webhookSecret: "", minAmount: 100, maxAmount: 50000000, mode: "test" };
+  const currentSettings = async () => settingsStore ? settingsStore.read() : environment;
   const payments = db.collection("payments");
   let gateway = injectedGateway;
-  const enabled = () => !!(settings.keyId && settings.keySecret && settings.webhookSecret);
-  function provider() {
-    if (!enabled()) throw paymentError(503, "Online checkout is temporarily unavailable. Please contact Eternal India for assistance.");
-    if (!gateway) {
+  let activeCredentialHash = "";
+  const enabled = (settings) => !!(settings.keyId && settings.keySecret && settings.webhookSecret);
+  function provider(settings) {
+    if (!enabled(settings)) throw paymentError(503, "Online checkout is temporarily unavailable. Please contact Eternal India for assistance.");
+    const credentialHash = hash(`${settings.keyId}:${settings.keySecret}`);
+    if (!gateway || !injectedGateway && activeCredentialHash !== credentialHash) {
       gateway = new Razorpay({ key_id: settings.keyId, key_secret: settings.keySecret });
       gateway.api.rq.defaults.timeout = 20000;
+      activeCredentialHash = credentialHash;
     }
     return gateway;
   }
-  async function providerCall(action) {
-    try { return await action(provider()); }
+  async function providerCall(action, settings) {
+    try { return await action(provider(settings || await currentSettings())); }
     catch (error) {
       if (error.publicMessage) throw error;
       throw paymentError(503, "Payment confirmation is temporarily unavailable. Check the transaction status before trying another payment.");
     }
   }
-  const configuration = () => ({ enabled: enabled(), mode: settings.mode, currency: "INR", minAmount: settings.minAmount, maxAmount: settings.maxAmount });
+  const configuration = async () => {
+    const settings = await currentSettings();
+    return { enabled: enabled(settings), mode: settings.mode, currency: "INR", minAmount: settings.minAmount, maxAmount: settings.maxAmount };
+  };
 
   async function owned(orderId, accessToken) {
     if (!validOrderId(orderId) || !validAccessToken(accessToken)) throw paymentError(404, "Transaction not found.");
@@ -46,11 +53,12 @@ export function createPaymentService({ db, config, gateway: injectedGateway }) {
     await payments.updateOne({ _id: record._id, razorpayOrderId: { $exists: false } }, { $set: { razorpayOrderId: order.id, createState: "CREATED", status: "CREATED", failureReason: null, updatedAt: new Date() }, $inc: { revision: 1 }, $push: { history: { status: "CREATED", source: "create-order", at: new Date() } } });
     return payments.findOne({ _id: record._id });
   }
-  function checkout(record) {
+  function checkout(record, settings) {
     return { keyId: settings.keyId, mode: settings.mode, orderId: record.razorpayOrderId, amount: record.amount, currency: record.currency, payment: publicPayment(record) };
   }
   async function createOrder(body) {
-    provider();
+    const settings = await currentSettings();
+    provider(settings);
     const fields = validatePayment(body, settings), requestHash = hash(JSON.stringify(fields)), accessTokenHash = hash(body.accessToken);
     const now = new Date(), id = new ObjectId();
     let record = { _id: id, ...fields, submissionId: body.submissionId, accessTokenHash, requestHash, receipt: `EI-${id}`, mode: settings.mode, keyId: settings.keyId, status: "PENDING", createState: "REQUESTED", revision: 0, refundedAmount: 0, refundStatus: "NONE", refunds: [], processedEventIds: [], history: [{ status: "PENDING", source: "create-order", at: now }], createdAt: now, updatedAt: now };
@@ -62,27 +70,27 @@ export function createPaymentService({ db, config, gateway: injectedGateway }) {
       if (!record) throw paymentError(409, "This payment request cannot be reused.");
       if (record.requestHash !== requestHash) throw paymentError(409, "Payment details changed. Start a new payment request.");
       if (record.keyId !== settings.keyId) throw paymentError(409, "Payment configuration changed. Contact our team before paying again.");
-      if (record.razorpayOrderId) return checkout(record);
+      if (record.razorpayOrderId) return checkout(record, settings);
       // Only a definitive gateway rejection permits another create call. A lost response
       // must be reconciled by its receipt, never by blindly creating another order.
       const reserved = record.createState === "REJECTED" && await payments.findOneAndUpdate({ _id: record._id, createState: "REJECTED" }, { $set: { createState: "REQUESTED", status: "PENDING", failureReason: null, updatedAt: now }, $inc: { revision: 1 }, $push: { history: { status: "PENDING", source: "order-retry", at: now } } }, { returnDocument: "after" });
       create = !!reserved;
       if (reserved) record = reserved;
       if (!create) {
-        const result = await providerCall((client) => client.orders.all({ receipt: record.receipt, count: 100 }));
+        const result = await providerCall((client) => client.orders.all({ receipt: record.receipt, count: 100 }), settings);
         const matches = (result.items || []).filter((order) => order.receipt === record.receipt);
-        if (matches.length === 1) return checkout(await bindOrder(record, matches[0]));
+        if (matches.length === 1) return checkout(await bindOrder(record, matches[0]), settings);
         throw paymentError(409, "Your order is still being confirmed. Retry this request shortly; contact our team if it remains pending.", { code: "ORDER_PENDING", receipt: record.receipt });
       }
     }
     let order;
     try {
-      order = await provider().orders.create({ amount: record.amount, currency: record.currency, receipt: record.receipt, partial_payment: false, notes: { paymentReference: record.receipt } });
+      order = await provider(settings).orders.create({ amount: record.amount, currency: record.currency, receipt: record.receipt, partial_payment: false, notes: { paymentReference: record.receipt } });
     } catch (error) {
       if ([400, 401, 403, 422].includes(error.statusCode)) await payments.updateOne({ _id: record._id, razorpayOrderId: { $exists: false } }, { $set: { createState: "REJECTED", status: "FAILED", failureReason: "The gateway could not create this order.", updatedAt: new Date() }, $inc: { revision: 1 }, $push: { history: { status: "FAILED", source: "order-rejected", at: new Date() } } });
       throw paymentError(503, "We could not confirm your payment order. Retry the same request to check it safely.", { code: "ORDER_PENDING", receipt: record.receipt });
     }
-    return checkout(await bindOrder(record, order));
+    return checkout(await bindOrder(record, order), settings);
   }
 
   async function applySnapshot(record, payment, { eventId, source, refund } = {}) {
@@ -131,14 +139,17 @@ export function createPaymentService({ db, config, gateway: injectedGateway }) {
   }
 
   async function verify(body) {
+    const settings = await currentSettings();
     const record = await owned(body?.razorpay_order_id, body?.accessToken);
+    if (record.keyId !== settings.keyId || record.mode !== settings.mode) throw paymentError(409, "This payment was created with an earlier Razorpay configuration. Contact Eternal India for a status check.");
     if (!validPaymentId(body?.razorpay_payment_id) || !validSignature(`${record.razorpayOrderId}|${body.razorpay_payment_id}`, body?.razorpay_signature, settings.keySecret)) throw paymentError(400, "Payment signature is invalid.");
-    const payment = await providerCall((client) => client.payments.fetch(body.razorpay_payment_id));
+    const payment = await providerCall((client) => client.payments.fetch(body.razorpay_payment_id), settings);
     return publicPayment(await applySnapshot(record, payment, { source: "checkout-verification" }));
   }
   async function status(orderId, token) { return publicPayment(await owned(orderId, token)); }
 
   async function webhook(rawBody, signature, eventId) {
+    const settings = await currentSettings();
     if (!settings.webhookSecret) throw paymentError(503, "Payment webhooks are not configured.");
     if (!Buffer.isBuffer(rawBody) || !validSignature(rawBody, signature, settings.webhookSecret)) throw paymentError(400, "Webhook signature is invalid.");
     if (typeof eventId !== "string" || !/^[A-Za-z0-9_-]{1,160}$/.test(eventId)) throw paymentError(400, "A valid Razorpay event ID is required.");
@@ -160,19 +171,19 @@ export function createPaymentService({ db, config, gateway: injectedGateway }) {
     if (!validPaymentId(paymentId)) throw paymentError(400, "Webhook payment is missing.");
     // Fetch the latest gateway snapshot: webhook retries and out-of-order events
     // cannot roll a captured/refunded transaction back to an earlier state.
-    const payment = await providerCall((client) => client.payments.fetch(paymentId));
+    const payment = await providerCall((client) => client.payments.fetch(paymentId), settings);
     if (!validOrderId(payment.order_id)) throw paymentError(400, "Webhook order is missing.");
     if (entity && (entity.id !== payment.id || entity.order_id !== payment.order_id || entity.amount !== payment.amount || entity.currency !== payment.currency)) throw paymentError(409, "Webhook payment details do not match the gateway.");
     if (event.event === "order.paid" && (event.payload?.order?.entity?.id !== payment.order_id || event.payload.order.entity.amount !== payment.amount || event.payload.order.entity.currency !== payment.currency)) throw paymentError(409, "Webhook order details do not match the gateway.");
     let record = await payments.findOne({ razorpayOrderId: payment.order_id });
     if (!record) {
-      const order = await providerCall((client) => client.orders.fetch(payment.order_id));
+      const order = await providerCall((client) => client.orders.fetch(payment.order_id), settings);
       if (typeof order.receipt === "string") record = await payments.findOne({ receipt: order.receipt });
       if (!record) throw paymentError(503, "The original transaction is not available yet. Retry this webhook.");
       record = await bindOrder(record, order);
     }
     if (record.mode !== settings.mode || record.keyId !== settings.keyId) throw paymentError(409, "Payment environment does not match the transaction.");
-    const confirmedRefund = event.event === "refund.processed" ? await providerCall((client) => client.refunds.fetch(refund.id)) : undefined;
+    const confirmedRefund = event.event === "refund.processed" ? await providerCall((client) => client.refunds.fetch(refund.id), settings) : undefined;
     const saved = await applySnapshot(record, payment, { eventId, source: event.event, refund: confirmedRefund });
     await events.updateOne({ _id: eventId }, { $set: { status: "PROCESSED", paymentId: saved._id, processedAt: new Date() } });
     return { received: true };

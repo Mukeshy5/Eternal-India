@@ -21,7 +21,8 @@ import { adminPanelAccess } from "./lib/panel-access.js";
 import { sessionLifecycle } from "./lib/session-lifecycle.js";
 import { canManageAccounts, registerAccounts } from "./lib/accounts.js";
 import { gmailAccountFilter, gmailIdentity } from "./lib/email-identity.js";
-import { registerPaymentRoutes } from "./payments/routes.js";
+import { registerPaymentRoutes, registerPaymentSettingsRoutes } from "./payments/routes.js";
+import { createPaymentSettingsStore } from "./payments/settings.js";
 import { registerVoucherRoutes } from "./vouchers/routes.js";
 import { registerInvoiceRoutes } from "./invoices/routes.js";
 import { registerLetterRoutes } from "./letters/routes.js";
@@ -84,7 +85,8 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
 
   // JSON is parsed for ordinary routes after the raw Razorpay webhook route.
   // Payment admin handlers use the same cookie/JWT authentication as the panel.
-  registerPaymentRoutes({ app, db, config, requireAdmin, gateway: paymentGateway });
+  const paymentSettingsStore = createPaymentSettingsStore({ db, config });
+  registerPaymentRoutes({ app, db, config, requireAdmin, gateway: paymentGateway, settingsStore: paymentSettingsStore });
   const enquirySystem = createEnquirySystem({ db, config, gmailProviderFactory, storageControl: dataControl });
   const activityLog = createActivityLog(db, { onRemoved: () => enquirySystem.realtime.workspaceChanged("activity", "deleted"), onRecorded: async (entry) => {
     await enquirySystem.realtime.workspaceChanged(entry.resource, entry.action, entry.resourceId);
@@ -168,6 +170,7 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
     });
     next();
   });
+  registerPaymentSettingsRoutes({ management, db, requireAdmin, settingsStore: paymentSettingsStore });
 
   app.get("/api/health", async (_req, res) => {
     await db.command({ ping: 1 });

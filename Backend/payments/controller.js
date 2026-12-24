@@ -5,7 +5,7 @@ import { paymentError } from "./validation.js";
 const token = (req) => /^Bearer ([a-f0-9]{64})$/.exec(req.get("Authorization") || "")?.[1];
 export function paymentController(service, db) {
   return {
-    configuration: (_req, res) => res.json(service.configuration()),
+    configuration: async (_req, res) => res.json(await service.configuration()),
     createOrder: async (req, res) => res.status(200).json(await service.createOrder(req.body)),
     verify: async (req, res) => res.json({ payment: await service.verify(req.body) }),
     status: async (req, res) => res.json({ payment: await service.status(req.params.orderId || req.query.orderId, token(req)) }),

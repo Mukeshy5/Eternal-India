@@ -4,7 +4,9 @@ Standard Checkout is mounted only on the existing `/online-payment` page reached
 
 ## Configuration and deployment
 
-Begin in Test Mode. Set the following privately in the ignored `Backend/.env` for local development and in the existing Render service's Environment settings for deployment:
+Begin in Test Mode. Open **Technical Panel → Razorpay Setup** to enter the API Key ID, Key Secret, webhook signing secret and INR limits. The panel verifies the API keys against Razorpay before saving them. Saved credentials are encrypted in MongoDB and never sent back to the browser; after saving, the secret fields remain blank and can be left blank to keep the current values.
+
+The existing backend environment variables remain available as a fallback for deployments and local development:
 
 ```dotenv
 RAZORPAY_MODE=test
@@ -16,7 +18,9 @@ PAYMENT_MAX_AMOUNT_INR=500000
 FRONTEND_URL=https://www.eternal-india.com
 ```
 
-Use the actual `rzp_test_…` Key ID and its matching secret from the Razorpay Test Mode dashboard. Choose a separate webhook signing secret when setting up the webhook. These are intentionally blank in versioned example files. Checkout stays unavailable until all three settings are present; the rest of the application continues to work. The backend refuses keys that do not match `RAZORPAY_MODE`, which defaults to `test` even in production. Configure the minimum and maximum amounts to the business's approved limits; defaults are ₹1–₹5,00,000. Limits accept at most two decimals.
+Use the actual `rzp_test_…` Key ID and its matching secret from the Razorpay Test Mode dashboard. Choose a webhook signing secret when setting up the webhook, then enter that same value in the Technical Panel. These are intentionally blank in versioned example files. Checkout stays unavailable until the API credentials and webhook signing secret are present; the rest of the application continues to work. The backend refuses keys that do not match the selected mode, which defaults to `test` even in production. Configure the minimum and maximum amounts to the business's approved limits; defaults are ₹1–₹5,00,000. Limits accept at most two decimals.
+
+The encryption key is `INTEGRATION_TOKEN_SECRET`, or `SESSION_SECRET` when the integration secret is blank. Keep the selected secret stable across backend restarts and deployments so saved Razorpay and Gmail credentials remain readable. If the encryption secret changes, restore its previous value before using saved integrations.
 
 Render must use the **repository root** (leave Root Directory blank), build command `npm --prefix Backend ci`, start command `npm --prefix Backend start`, and `/api/health` for health checks. The backend imports `../shared`; selecting `Backend` as Render's Root Directory would exclude those files at runtime. Preserve the existing MongoDB, authentication and email environment variables. `render.yaml` is an optional Blueprint description for the existing service, not an instruction to create another service. `FRONTEND_URL` supports the existing comma-separated origin format and takes precedence over `FRONTEND_ORIGIN`. See [Render monorepo root directory rules](https://render.com/docs/monorepo-support).
 
@@ -24,13 +28,13 @@ Vercel uses the `frontend` root, build command `npm run build`, output `dist`. E
 
 `frontend/.env.example` includes `VITE_RAZORPAY_KEY_ID`. It is optional and public; when provided it must match the backend Key ID. The order response supplies the authoritative Key ID, amount and currency. No key secret or webhook secret belongs in a `VITE_*` variable, source file, log or frontend bundle.
 
-In Razorpay **Test Mode**, create a webhook pointing directly to the backend:
+The Technical Panel displays the webhook endpoint based on the API origin the app is using. In Razorpay **Test Mode**, add that endpoint under Webhooks:
 
 ```text
-https://eternal-india-1qze.onrender.com/api/payments/webhook
+https://<your-public-app-or-backend-origin>/api/payments/webhook
 ```
 
-Enable `payment.captured`, `payment.failed`, `order.paid`, `refund.processed`, and optionally `payment.authorized`. Save the same signing secret as `RAZORPAY_WEBHOOK_SECRET` in Render. Enable automatic payment capture in Razorpay's dashboard. An authorized payment stays `AUTHORIZED` until capture is independently confirmed; the app never silently captures it or treats authorization as money received. Use HTTPS for both deployed applications and the webhook endpoint.
+Enable `payment.captured`, `payment.failed`, `order.paid`, `refund.processed`, and optionally `payment.authorized`. Enter the same signing secret in the panel. Enable automatic payment capture in Razorpay's dashboard. An authorized payment stays `AUTHORIZED` until capture is independently confirmed; the app never silently captures it or treats authorization as money received. Use HTTPS for both deployed applications and the webhook endpoint. Keep Live Mode disabled until the deployed Test Mode payment and webhook checks below pass.
 
 ## Routes and ownership
 
@@ -89,6 +93,6 @@ Before enabling Live Mode, perform these checks with the actual configured Razor
 5. Redeliver a webhook from the dashboard; confirm one processed event and one state/history transition. Test capture before callback and refund after capture, including partial refunds.
 6. Review incorrect amounts, invalid signatures, ownership failures, webhook retry after temporary API/database interruption and admin date/status filters.
 
-No Razorpay credentials were present in the local environment at implementation time. Actual Test Mode payment and deployed webhook validation require those privately configured credentials and dashboard access. Switch to `RAZORPAY_MODE=live` and matching live keys/webhook secret only after the above real-account checks pass. Changing an optional Vercel Key ID requires a rebuild. Existing Test Mode records remain permanently stored; do not retry an old test order using live credentials.
+Actual Test Mode payment and deployed webhook validation require authorized Razorpay credentials and dashboard access. Switch to Live Mode in **Technical Panel → Razorpay Setup** and configure its matching webhook only after the above real-account checks pass. Existing Test Mode records remain permanently stored; do not retry an old test order using live credentials.
 
 Official references: [Standard Checkout integration](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/), [webhook validation and event idempotency](https://razorpay.com/docs/webhooks/validate-test/), [fetch orders by receipt](https://razorpay.com/docs/api/orders/fetch-all/).

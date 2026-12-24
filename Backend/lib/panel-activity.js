@@ -6,7 +6,8 @@ export function panelActivity({ method, path, body }) {
   // business changes. Editors may request them repeatedly while typing.
   if (/^\/(?:vouchers\/(?:quote|invoice)|letters\/preview)\/?$/.test(path)) return null;
   if (/^\/data-control\/records\/[^/]+\/(?:export|preview)\/?$/.test(path)) return null;
-  const label = path.includes("staff-attendance") || path.includes("staff-calendar") ? "staff attendance"
+  const label = path === "/razorpay-settings" ? "Razorpay payment settings"
+    : path.includes("staff-attendance") || path.includes("staff-calendar") ? "staff attendance"
     : path.includes("/staff-accounts/") && path.includes("/invoices/") ? "access to an invoice"
       : path.includes("/staff-accounts") ? "Staff Login accounts"
         : path.includes("/staff") ? "staff records"
