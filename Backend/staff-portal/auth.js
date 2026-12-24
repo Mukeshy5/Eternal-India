@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { ObjectId } from "mongodb";
+import { fullProgramPermissions } from "../../shared/programs.js";
 
 export const staffCookie = "eternal_india.staff";
 export const staffJwt = { algorithms: ["HS256"], issuer: "eternal-india", audience: "eternal-india-staff" };
@@ -23,5 +24,5 @@ export async function authenticateStaff({ db, config, token }) {
   return session && session.account.authVersion === claims.version ? { ...session, claims } : null;
 }
 export function publicStaff(account, employee) {
-  return { id: account._id.toString(), username: account.username, role: "staff", canViewActivity: account.canViewActivity === true, programPermissions: Array.isArray(account.programPermissions) ? account.programPermissions : [], employeeId: employee.employeeId, staffId: employee._id.toString(), name: employee.name, email: employee.email, phone: employee.phone, department: employee.department, designation: employee.designation, joiningDate: employee.joiningDate || "" };
+  return { id: account._id.toString(), username: account.username, role: "staff", canViewActivity: account.canViewActivity === true, programPermissions: Array.isArray(account.programPermissions) ? account.programPermissions : fullProgramPermissions, employeeId: employee.employeeId, staffId: employee._id.toString(), name: employee.name, email: employee.email, phone: employee.phone, department: employee.department, designation: employee.designation, joiningDate: employee.joiningDate || "" };
 }

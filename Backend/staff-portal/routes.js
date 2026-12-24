@@ -22,7 +22,7 @@ import { ensureStaffPortalModels } from "./models.js";
 import { publishStaffNotification } from "./notifications.js";
 import { registerStaffLiveConnection, unregisterStaffLiveConnection, broadcastChanged } from "./livehub.js";
 import { staffActivityFilter } from "./workspace.js";
-import { programPermissionKeys } from "../../shared/programs.js";
+import { fullProgramPermissions, programPermissionKeys } from "../../shared/programs.js";
 
 const objectId = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(value) ? new ObjectId(value) : null;
 const usernameOf = (value) => typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -60,7 +60,7 @@ export function registerStaffPortal({ app, management, db, config, requireAdmin,
     const filter = search ? { $or: ["employeeId", "username"].map((key) => ({ [key]: { $regex: search, $options: "i" } })) } : {};
     const [rows, total] = await Promise.all([accounts.find(filter, { projection: accountProjection }).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * 20).limit(20).toArray(), accounts.countDocuments(filter)]);
     const employees = await people.find({ _id: { $in: rows.map((row) => row.staffId) } }, { projection: safeEmployee }).toArray();
-    res.json({ accounts: rows.map((row) => ({ ...row, employee: employees.find((person) => person._id.equals(row.staffId)) || null })), page, pages: Math.max(1, Math.ceil(total / 20)), total });
+    res.json({ accounts: rows.map((row) => ({ ...row, programPermissions: Array.isArray(row.programPermissions) ? row.programPermissions : fullProgramPermissions, employee: employees.find((person) => person._id.equals(row.staffId)) || null })), page, pages: Math.max(1, Math.ceil(total / 20)), total });
   });
   management.post("/staff-accounts", ...technical, async (req, res) => {
     const employeeId = typeof req.body?.employeeId === "string" ? req.body.employeeId.trim().toUpperCase() : "", username = usernameOf(req.body?.username), password = req.body?.password;
@@ -71,13 +71,13 @@ export function registerStaffPortal({ app, management, db, config, requireAdmin,
     if (Object.keys(errors).length) throw enquiryError(400, "Please check the account details.", { errors });
     const employee = await people.findOne({ employeeId, status: "active", deletedAt: null });
     if (!employee) throw enquiryError(400, "Only valid, active employees can receive an account.", { errors: { employeeId: "Active employee not found." } });
-    const now = new Date(), record = { _id: new ObjectId(), staffId: employee._id, employeeId: employee.employeeId, username, usernameKey: username, passwordHash: await hashPassword(password), status: "active", canViewActivity: false, version: 1, authVersion: 1, createdAt: now, updatedAt: now, createdBy: req.admin._id };
+    const now = new Date(), record = { _id: new ObjectId(), staffId: employee._id, employeeId: employee.employeeId, username, usernameKey: username, passwordHash: await hashPassword(password), status: "active", canViewActivity: false, programPermissions: [...fullProgramPermissions], version: 1, authVersion: 1, createdAt: now, updatedAt: now, createdBy: req.admin._id };
     try { await accounts.insertOne(record); }
     catch (error) { if (error.code !== 11000) throw error; throw enquiryError(409, "This employee already has a Staff Login account, or the username is already taken."); }
     await audit(req, "created", record);
     await publishStaffNotification(db, { id: `account:${record._id}`, staffId: employee._id, title: "Welcome to your Staff Panel", message: "Your Technical Panel administrator has activated your staff workspace." });
     void broadcastChanged(employee._id.toString());
-    res.status(201).json({ message: "Staff Login account created. Share the assigned credentials securely.", account: { _id: record._id, staffId: record.staffId, employeeId: record.employeeId, username, status: record.status, version: 1 } });
+    res.status(201).json({ message: "Staff Login account created. Share the assigned credentials securely.", account: { _id: record._id, staffId: record.staffId, employeeId: record.employeeId, username, status: record.status, programPermissions: record.programPermissions, version: 1 } });
   });
   management.patch("/staff-accounts/:id", ...technical, async (req, res) => {
     const account = await findAccount(req.params.id); checkVersion(req, account);

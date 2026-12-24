@@ -2,6 +2,8 @@ The Staff Panel is available at `/staff/login`. In the Technical Panel, open **S
 
 Only the `/api/technical` namespace and an authenticated technical role can create, activate, deactivate, reset or delete login accounts. Employee status is also checked on every staff request. Account changes revoke all staff sessions; employee deactivation revokes existing sessions even if the employee is later reactivated. Deleting a login retains employee, attendance, enquiry, invoice and voucher records.
 
+Staff Logins receive full Program Management access by default, including tour program and saved itinerary create/edit/delete, PDF generation, and package terms. Technical administrators can change these permissions under **Manage access**. Existing accounts without a saved Program Management permission list also receive full access; an explicitly saved list continues to enforce its selected permissions. The existing **Edit** permission includes package terms management.
+
 Staff authentication uses the existing bcrypt password helper, a separate JWT audience, a separate HttpOnly cookie, MongoDB session records and a revocation version. Use the existing `AUTH_TOKEN_SECRET` configuration (or its existing session-secret fallback). No new environment variables or database credentials are needed. Production requires HTTPS, as with the existing panels.
 
 All active Staff Logins can view the shared, unarchived enquiry inbox and customer details. Every new Website, WhatsApp or Gmail enquiry creates one durable notification per active linked employee, including unassigned enquiries. Assignment still controls status edits: staff may update only their currently assigned enquiries using the current revision. They cannot assign, archive or delete enquiries.

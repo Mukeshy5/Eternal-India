@@ -9,6 +9,7 @@ import { letterCompany } from "../../shared/employmentLetters.js";
 import { technicalAccess } from "../festivals/permissions.js";
 import { authenticateStaff, staffCookie } from "../staff-portal/auth.js";
 import { itineraryCollection, programCollection, programSettingsCollection } from "./models.js";
+import { fullProgramPermissions } from "../../shared/programs.js";
 import { validateProgram } from "./validation.js";
 import { defaultPackageTerms, normalizePackageTerms } from "./terms.js";
 import { tourProgramPdf } from "./documents.js";
@@ -109,11 +110,13 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     next();
   };
   const staffGuard = (permission = "view") => [staffSession, (req, res, next) => {
-    if (!Array.isArray(req.staffAccount.programPermissions) || !req.staffAccount.programPermissions.includes(permission)) return res.status(403).json({ message: "Your Staff Login does not have permission for this tour program action." });
+    const permissions = Array.isArray(req.staffAccount.programPermissions) ? req.staffAccount.programPermissions : fullProgramPermissions;
+    const required = permission === "settings" ? "edit" : permission;
+    if (!permissions.includes(required)) return res.status(403).json({ message: "Your Staff Login does not have permission for this tour program action." });
     next();
   }];
   const permissionsFor = (req) => {
-    if (req.staffAccount) return req.staffAccount.programPermissions || [];
+    if (req.staffAccount) return Array.isArray(req.staffAccount.programPermissions) ? req.staffAccount.programPermissions : fullProgramPermissions;
     if (!req.originalUrl.startsWith("/api/technical/")) return ["view", "create", "edit", "delete", "export", "manageTerms"];
     const access = technicalAccess(req.admin, config);
     return ["view", ...(access.permissions.includes("dashboard") ? ["export"] : []), ...(access.permissions.includes("settings") ? ["create", "edit", "delete", "manageTerms"] : [])];
