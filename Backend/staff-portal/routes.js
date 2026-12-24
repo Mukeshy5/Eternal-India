@@ -247,10 +247,15 @@ export function registerStaffPortal({ app, management, db, config, requireAdmin,
     if (req.query.status === "read") filter.read = true;
     if (req.query.status === "unread") filter.read = false;
     if (search) filter.$and = [{ $or: ["title", "message", "category"].map((key) => ({ [key]: { $regex: search, $options: "i" } })) }];
-    const [items, total, unread] = await Promise.all([notifications.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * 20).limit(20).toArray(), notifications.countDocuments(filter), notifications.countDocuments({ ...filter, read: false })]);
-    res.json({ notifications: items, total, unread, page, pages: Math.max(1, Math.ceil(total / 20)) });
+    const [items, total, unread, allTotal] = await Promise.all([notifications.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * 20).limit(20).toArray(), notifications.countDocuments(filter), notifications.countDocuments({ ...filter, read: false }), notifications.countDocuments(staffNotificationFilter(req))]);
+    res.json({ notifications: items, total, unread, allTotal, page, pages: Math.max(1, Math.ceil(total / 20)) });
   });
   router.patch("/notifications/read-all", requireStaff, async (req, res) => { await notifications.updateMany({ ...staffNotificationFilter(req), read: false }, { $set: { read: true, updatedAt: new Date() } }); void broadcastChanged(req.employee._id.toString()); res.sendStatus(204); });
+  router.delete("/notifications", requireStaff, async (req, res) => {
+    const result = await notifications.deleteMany(staffNotificationFilter(req));
+    if (result.deletedCount) void broadcastChanged(req.employee._id.toString());
+    res.sendStatus(204);
+  });
   router.patch("/notifications/:id/read", requireStaff, async (req, res) => {
     if (!(await notifications.updateOne({ _id: req.params.id, ...staffNotificationFilter(req) }, { $set: { read: true, updatedAt: new Date() } })).matchedCount) throw enquiryError(404, "Notification not found."); void broadcastChanged(req.employee._id.toString()); res.sendStatus(204);
   });
