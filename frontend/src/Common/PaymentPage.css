@@ -22,8 +22,8 @@
 .payment-breadcrumb { display: flex; gap: 12px; color: #d1d9d2; font-size: 10px; margin-bottom: 33px; }
 .payment-breadcrumb a { color: #fff; }
 .payment-breadcrumb span { color: #9eb0a3; }
-.payment-hero .eyebrow { color: #e1cfad; font-size: 9px; letter-spacing: 2.1px; margin-bottom: 17px; }
-.payment-hero h1 { font-size: clamp(43px, 4.7vw, 69px); line-height: 1.08; letter-spacing: -2.4px; }
+.payment-hero .eyebrow { color: #e1cfad; font-size: 10px; letter-spacing: 2.8px; margin-bottom: 18px; }
+.payment-hero h1 { max-width: 650px; font-size: clamp(43px, 4.7vw, 69px); line-height: 1.08; letter-spacing: -2.4px; }
 .payment-hero h1 em { color: #e9d1ac; }
 .payment-hero-description { font-size: 14px; line-height: 1.85; color: #e2e6dc; margin-top: 23px; max-width: 460px; }
 .payment-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 26px; margin-top: 26px; }
@@ -61,17 +61,17 @@
 .payment-page .bank-card-heading h3 { font-size: 32px; margin-top: 8px; }
 .payment-page .bank-card-heading p { font-size: var(--payment-body); margin-top: 6px; }
 .payment-page .bank-card-heading img { width: 100px; height: 88px; object-fit: cover; border-radius: 8px; border: 1px solid #f0eee7; }
-.bank-account-card { position: relative; isolation: isolate; overflow: hidden; background: var(--payment-wine); border-radius: 10px; padding: 24px; color: #fff; }
+.bank-account-card { position: relative; isolation: isolate; overflow: hidden; background: linear-gradient(135deg, #90283a 0%, #761b2d 54%, #551321 100%); border: 1px solid #ffffff1c; border-radius: 10px; padding: 24px; color: #fff; box-shadow: 0 14px 30px #5813212e, inset 0 1px 0 #ffffff20; }
 .bank-account-card::before, .bank-account-card::after { position: absolute; content: ""; width: 245px; height: 245px; border: 1px solid #ffffff20; border-radius: 50%; z-index: -1; right: -110px; top: -75px; }
 .bank-account-card::after { width: 335px; height: 335px; right: -150px; top: -120px; }
 .payment-page .bank-brand { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
 .payment-page .bank-wordmark { font-size: 18px; font-weight: 700; letter-spacing: 1.3px; color: white; }
 .payment-page .bank-brand > svg { opacity: .75; }
 .bank-account-number { margin: 29px 0 25px; }
-.bank-account-number dt { color: #efd7e2; font-size: .75rem; letter-spacing: .5px; margin-bottom: 9px; }
+.bank-account-number dt { color: #f6dfe3; font-size: .75rem; letter-spacing: .7px; margin-bottom: 9px; }
 .bank-account-number dd { font-size: clamp(23px, 2.45vw, 34px); line-height: 1.2; font-weight: 400; letter-spacing: 2px; margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .bank-card-holder { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 10px; letter-spacing: 1px; }
-.bank-card-holder > span:last-child { font-size: .5625rem; color: #efd7e2; letter-spacing: 1px; }
+.bank-card-holder > span:last-child { font-size: .5625rem; color: #f3cbd2; letter-spacing: 1px; }
 .payment-page .bank-details { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; margin: 12px 0 0; }
 .payment-page .bank-details > div { padding-block: 20px 17px; border-bottom: 1px solid #eeece5; min-width: 0; }
 .payment-page .bank-details dt { color: var(--muted); font-size: .75rem; margin-bottom: 8px; }

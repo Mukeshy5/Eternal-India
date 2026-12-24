@@ -65,11 +65,10 @@ export default function OnlinePayment() {
         <div className="container payment-hero-inner">
           <div className="payment-hero-copy">
             <p className="payment-breadcrumb"><a href="/">Home</a><span>/</span>Online payment</p>
-            <Eyebrow light>A little closer to your journey</Eyebrow>
-            <h1>Great journeys begin<br />with <em>simple steps.</em></h1>
+            <Eyebrow light>SIMPLE. SAFE. SEAMLESS.</Eyebrow>
+            <h1>Make a <em>payment</em></h1>
             <p className="payment-hero-description">
-              The memories are waiting. Take care of your payment,<br className="payment-desktop-break" />
-              and let us take care of the journey.
+              Take care of your payment in a few simple steps, and let us take care of the journey.
             </p>
             <div className="payment-hero-actions">
               <a className="button button-light" href="#secure-checkout">Make a secure payment <Icon size={18} /></a>
