@@ -28,6 +28,7 @@ export default function FestivalManagement({ admin, onBack, onUnauthorized, onLo
   const navigation = usePanelNavigation();
   usePanelNavigationGuard(false, busy);
   const [loading, setLoading] = useState(true);
+  const [loadedSection, setLoadedSection] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [historyPage, setHistoryPage] = useState(1);
   const [previewDraft, setPreviewDraft] = useState(null);
@@ -48,17 +49,28 @@ export default function FestivalManagement({ admin, onBack, onUnauthorized, onLo
     const controller = new AbortController();
     const has = (key) => permissionKey.split(",").includes(key);
     const load = async () => {
+      setLoading(true); setError("");
+      const needsDashboard = section === "dashboard" && has("dashboard");
+      const needsEffects = ["effects", "festivals", "preview", "active"].includes(section) && has("effects");
+      const needsFestivals = ["festivals", "schedules", "preview", "active"].includes(section) && has("dashboard");
+      const needsSchedules = section === "schedules" && has("dashboard");
+      const needsSettings = has("dashboard") || has("settings");
+      const needsActive = section === "active" && has("dashboard");
+      const needsHistory = section === "history" && has("history");
       try {
         const results = await Promise.all([
-          has("dashboard") ? api("/technical/decoration-dashboard", { signal: controller.signal }) : null,
-          has("effects") ? api("/technical/decoration-effects", { signal: controller.signal }) : { effects: [] },
-          has("dashboard") ? api("/technical/festivals", { signal: controller.signal }) : { festivals: [] },
-          has("dashboard") ? api("/technical/festival-schedules", { signal: controller.signal }) : { schedules: [] },
-          has("dashboard") || has("settings") ? api("/technical/decoration-settings", { signal: controller.signal }) : { settings: {} },
-          has("dashboard") ? api("/technical/festival-decorations/active", { signal: controller.signal }) : { decorations: [], settings: {} },
-          has("history") && section === "history" ? api(`/technical/decoration-history?page=${historyPage}`, { signal: controller.signal }) : { history: [], pages: 1, total: 0 },
+          needsDashboard ? api("/technical/decoration-dashboard", { signal: controller.signal }) : null,
+          needsEffects ? api("/technical/decoration-effects", { signal: controller.signal }) : null,
+          needsFestivals ? api("/technical/festivals", { signal: controller.signal }) : null,
+          needsSchedules ? api("/technical/festival-schedules", { signal: controller.signal }) : null,
+          needsSettings ? api("/technical/decoration-settings", { signal: controller.signal }) : null,
+          needsActive ? api("/technical/festival-decorations/active", { signal: controller.signal }) : null,
+          needsHistory ? api(`/technical/decoration-history?page=${historyPage}`, { signal: controller.signal }) : null,
         ]);
-        if (!controller.signal.aborted) setData({ dashboard: results[0], effects: results[1].effects, festivals: results[2].festivals, schedules: results[3].schedules, settings: results[4].settings, active: results[5], history: results[6] });
+        if (!controller.signal.aborted) {
+          setData((previous) => ({ dashboard: results[0] ?? previous?.dashboard ?? null, effects: results[1]?.effects ?? previous?.effects ?? [], festivals: results[2]?.festivals ?? previous?.festivals ?? [], schedules: results[3]?.schedules ?? previous?.schedules ?? [], settings: results[4]?.settings ?? previous?.settings ?? {}, active: results[5] ?? previous?.active ?? { decorations: [], settings: {} }, history: results[6] ?? previous?.history ?? { history: [], pages: 1, total: 0 } }));
+          setLoadedSection(section);
+        }
       } catch (failure) {
         if (!controller.signal.aborted) { setError(failure.message); if (failure.status === 401) onUnauthorized(); }
       } finally { if (!controller.signal.aborted) setLoading(false); }
@@ -90,7 +102,7 @@ export default function FestivalManagement({ admin, onBack, onUnauthorized, onLo
     <div className="festival-workspace-layout"><aside className="festival-navigation" aria-label="Festival management sections"><span className="festival-kicker">CELEBRATION WORKSPACE</span><nav>{sections.filter((entry) => can(entry[2])).map(([key, label, , number]) => <button type="button" key={key} disabled={busy} aria-current={section === key ? "page" : undefined} onClick={() => choose(key)}><span>{number}</span>{label}</button>)}</nav><div className="festival-access"><strong>{admin.email}</strong><span>Technical team member</span><details><summary>Your permissions</summary>{permissions.filter(Boolean).map((permission) => <small key={permission}>{decorationPermissions[permission]}</small>)}</details></div></aside>
       <section className="festival-content" aria-label={sectionTitle}><div className="festival-section-top"><div><span className="festival-kicker">CENTRALIZED TECHNICAL CONTROL</span><h2>{sectionTitle}</h2></div><div>{data && can("settings") && <button type="button" className={`dashboard-button ${data.settings.enabled ? "dashboard-button-danger" : "dashboard-button-primary"}`} disabled={busy} onClick={() => master(!data.settings.enabled)}>{data.settings.enabled ? "Master OFF" : "Turn decorations ON"}</button>}<button type="button" className="dashboard-button" disabled={busy} onClick={reload}>Refresh</button></div></div>
       {error && <p className="admin-error admin-tool-error" role="alert">{error}</p>}{notice && <p className="admin-success" role="status">{notice}</p>}
-      {!data ? <div className="admin-tool-card"><p role="status">{loading ? "Loading decoration records from MongoDB…" : "Decoration data could not be loaded."}</p>{!loading && <button type="button" className="dashboard-button" onClick={reload}>Retry</button>}</div> : <>
+      {!data || loading || loadedSection !== section ? <div className="admin-tool-card"><p role="status">{error || (loading ? "Loading decoration records…" : "Decoration data could not be loaded.")}</p>{!loading && <button type="button" className="dashboard-button" onClick={reload}>Retry</button>}</div> : <>
         {section === "dashboard" && data.dashboard && <DecorationDashboard data={data} onChoose={choose} />}
         {section === "effects" && <EffectsLibrary effects={data.effects} can={can} busy={busy} perform={perform} onPreview={(effect) => preview({ ...effect.defaults, backgroundColor: "#f4f6fc", name: `${effect.name} celebration`, selectedEffects: [effect._id], category: effect.group === "Indian Festivals" ? "Indian Festivals" : "General Animations", description: "", enabled: true, priority: 0, bannerImage: "" })} />}
         {section === "festivals" && <FestivalEditor data={data} can={can} busy={busy} perform={perform} onPreview={preview} onSchedule={(id) => { setScheduleFestival(id); choose("schedules"); }} />}

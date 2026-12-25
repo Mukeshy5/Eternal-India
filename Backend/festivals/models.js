@@ -9,9 +9,10 @@ export const decorationCollections = {
 
 export async function ensureDecorationModels(db) {
   await Promise.all([
-    db.collection("festival_decorations").createIndex({ updatedAt: -1 }),
+    db.collection("festival_decorations").createIndex({ updatedAt: -1, _id: -1 }),
+    db.collection("festival_schedules").createIndex({ updatedAt: -1 }),
     db.collection("festival_schedules").createIndex({ festivalId: 1, enabled: 1 }),
-    db.collection("decoration_activity").createIndex({ timestamp: -1 }),
+    db.collection("decoration_activity").createIndex({ timestamp: -1, _id: -1 }),
     db.collection("decoration_activity").createIndex({ decorationId: 1, timestamp: -1 }),
     db.collection("decoration_activity").createIndex({ action: 1, timestamp: -1 }),
     // History retention is managed only after a verified Data Control backup.

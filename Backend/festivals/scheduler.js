@@ -100,9 +100,10 @@ export function createDecorationScheduler(db, { clock = () => new Date(), interv
     await reconcile();
     const now = clock();
     const [effects, schedules, festivals, runtime, settings, recentActivity] = await Promise.all([
-      db.collection("decoration_effects").find({}).toArray(), db.collection("festival_schedules").find({}).toArray(),
-      db.collection("festival_decorations").find({}).toArray(), db.collection("decoration_runtime").findOne({ _id: "state" }),
-      db.collection("decoration_settings").findOne({ _id: "global" }), db.collection("decoration_activity").find({}).sort({ timestamp: -1, _id: -1 }).limit(10).toArray(),
+      db.collection("decoration_effects").find({}, { projection: { _id: 1, enabled: 1 } }).toArray(),
+      db.collection("festival_schedules").find({}, { projection: { festivalId: 1, enabled: 1, recurringYearly: 1, startAt: 1, endAt: 1, startDate: 1, endDate: 1, startTime: 1, endTime: 1, timezone: 1, priority: 1 } }).toArray(),
+      db.collection("festival_decorations").find({}, { projection: { name: 1, enabled: 1, published: 1, updatedAt: 1, updatedBy: 1 } }).toArray(), db.collection("decoration_runtime").findOne({ _id: "state" }),
+      db.collection("decoration_settings").findOne({ _id: "global" }, { projection: { enabled: 1, timezone: 1 } }), db.collection("decoration_activity").find({}, { projection: { performedByRole: 1, performedBy: 1 } }).sort({ timestamp: -1, _id: -1 }).limit(10).toArray(),
     ]);
     const byId = new Map(festivals.map((item) => [item._id.toString(), item]));
     const upcoming = schedules.filter((schedule) => schedule.enabled && byId.get(schedule.festivalId)?.enabled).map((schedule) => ({ scheduleId: schedule._id, festivalId: schedule.festivalId, name: byId.get(schedule.festivalId)?.name, ...nextOccurrence(schedule, now) })).filter((item) => item.start).sort((a, b) => a.start - b.start);
