@@ -7,7 +7,8 @@ import { walkFiles, safePath } from "./service.js";
 
 const assets = [
   { collection: "offer_images", owners: "tour_promotions", field: "offerImage", prefix: "/api/offer-images/" },
-  { collection: "decoration_assets", owners: "festival_decorations", field: "bannerImage", prefix: "/api/public/festival-assets/" },
+  { collection: "decoration_assets", owners: "festival_decorations", field: "bannerImage", prefix: "/api/public/festival-assets/", isAsset: record => !record.contentType?.startsWith("audio/") },
+  { collection: "decoration_assets", owners: "festival_decorations", field: "musicUrl", prefix: "/api/public/festival-audio-assets/", isAsset: record => record.contentType?.startsWith("audio/") },
 ];
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const binary = value => Buffer.isBuffer(value) ? value : Buffer.from(value.buffer);
@@ -16,6 +17,7 @@ async function fileHash(path) { const hash = createHash("sha256"); for await (co
 export async function inspectOptimization(control) {
   const groups = new Map(), unused = []; let unusedBytes = 0, duplicateBytes = 0;
   for (const spec of assets) for await (const record of control.db.collection(spec.collection).find({}, { promoteValues: false }).batchSize(25)) {
+    if (spec.isAsset && !spec.isAsset(record)) continue;
     if (!record.data) continue;
     const bytes = binary(record.data), hash = sha(bytes), item = { collection: spec.collection, id: String(record._id), bytes: bytes.length, sha256: hash };
     if (groups.has(hash)) { groups.get(hash).push(item); duplicateBytes += bytes.length; } else groups.set(hash, [item]);
@@ -41,10 +43,12 @@ export async function optimizeStorage(control, actor, confirmation, check) {
   await control.audit(actor, "optimization.started", report);
   try {
     for (const candidate of scan.unused) {
-      await check(); const spec = assets.find(item => item.collection === candidate.collection);
+      await check();
       const { ObjectId } = await import("mongodb");
-      const record = await control.db.collection(spec.collection).findOne({ _id: new ObjectId(candidate.id) }, { promoteValues: false });
-      if (!record || backed.get(`${spec.collection}:${record._id}`) !== sha(ejson(record))) continue;
+      const record = await control.db.collection(candidate.collection).findOne({ _id: new ObjectId(candidate.id) }, { promoteValues: false });
+      if (!record) continue;
+      const spec = assets.find(item => item.collection === candidate.collection && (!item.isAsset || item.isAsset(record)));
+      if (!spec || backed.get(`${spec.collection}:${record._id}`) !== sha(ejson(record))) continue;
       if (await control.db.collection(spec.owners).findOne(ownerReference(spec, record._id), { projection: { _id: 1 } })) continue;
       // Deletion is atomic only while the document is unchanged. Owner writes use a shared maintenance lock.
       const result = await control.db.collection(spec.collection).deleteOne({ _id: record._id, $expr: { $eq: ["$$ROOT", { $literal: record }] } });

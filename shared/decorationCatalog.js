@@ -7,7 +7,7 @@ export const decorationPermissions = {
 };
 export const festivalCategories = ["Indian Festivals", "National Holidays", "International Celebrations", "Religious Festivals", "Personal Celebrations", "General Animations"];
 export const displayPositions = { website: "Full Website", homepage: "Homepage Only", header: "Header Only", footer: "Footer Only" };
-export const animationDefaults = { intensity: "medium", animationSpeed: 1, particleDensity: 30, opacity: 0.8, backgroundColor: "#173e37", displayPosition: "website", greetingEnabled: true, greetingMessage: "", greetingColor: "#fff4d6", musicEnabled: false, musicUrl: "" };
+export const animationDefaults = { intensity: "medium", animationSpeed: 1, particleDensity: 30, opacity: 0.8, backgroundColor: "#173e37", displayPosition: "website", greetingEnabled: true, greetingMessage: "", greetingColor: "#fff4d6", musicEnabled: false, musicUrl: "", musicVolume: 50 };
 export const globalDecorationDefaults = { enabled: true, defaultIntensity: "medium", defaultAnimationSpeed: 1, defaultParticleDensity: 30, timezone: "Asia/Kolkata", visitorHideButton: true, greetingEnabled: true, musicEnabled: false, mobileOptimization: true, reducedMotion: true };
 
 const effect = (id, name, group, symbol, motion, colors, cost = 1, scene = false) => ({ id, name, group, symbol, motion, colors, cost, scene, defaults: { ...animationDefaults } });

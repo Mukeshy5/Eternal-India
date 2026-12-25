@@ -7,4 +7,7 @@
 .decoration-visitor-controls button { pointer-events: auto; min-height: 36px; padding: 8px 12px; border: 1px solid #cbd4c7; border-radius: 20px; background: #fffdf5ee; color: #304b3e; box-shadow: 0 2px 9px #0001; font: 11px/1.4 Arial, sans-serif; cursor: pointer; }
 .decoration-visitor-controls button:focus-visible { outline: 2px solid #9a2c59; outline-offset: 3px; }
 .decoration-visitor-controls > span { background: #fffdf5; padding: 6px; font-size: 11px; }
+.decoration-audio-volume { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 10px; border: 1px solid #cbd4c7; border-radius: 20px; background: #fffdf5ee; color: #304b3e; box-shadow: 0 2px 9px #0001; font: 11px/1.4 Arial, sans-serif; pointer-events: auto; }
+.decoration-audio-volume input { width: 74px; accent-color: #41663c; }
+.decoration-audio-volume span { min-width: 29px; text-align: right; }
 @media print { .public-decoration-host { display: none; } }

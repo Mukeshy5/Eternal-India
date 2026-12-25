@@ -53,7 +53,7 @@ Only one eligible festival is displayed at a time. Higher schedule priority wins
 
 Public data contains only enabled, published, currently active decoration configuration. Staff identity, unpublished configuration and activity logs are excluded. Full website and homepage decorations use a fixed overlay; header/footer decorations are portaled into the existing corresponding element. Decorative layers use `pointer-events: none`, with explicit pointer access only for visitor controls. Visitor Hide/Show is in memory and does not alter MongoDB settings.
 
-Festival workspace code, the renderer and effect groups are loaded lazily. Animations use CSS transforms/opacity, shared particle budgets, a mobile cap and reduced-motion support. Hidden tabs pause animations/countdowns and music. Listeners, timers, SSE connections, audio and pending mutation requests are cleaned up when their components are removed. Music uses `preload="none"` and never autoplays; a visitor must click Play after both festival and global music settings have been enabled.
+Festival workspace code, the renderer and effect groups are loaded lazily. Animations use CSS transforms/opacity, shared particle budgets, a mobile cap and reduced-motion support. Hidden tabs pause animations/countdowns and audio. Listeners, timers, SSE connections, audio and pending mutation requests are cleaned up when their components are removed. Festival audio can be uploaded as MP3, WAV, OGG or M4A (up to 10 MB), or linked from HTTPS. Visitors must click Play; audio never autoplays. The festival's configured starting volume can be adjusted by visitors on the website. Both festival and global audio settings must be enabled.
 
 This backend must run continuously for scheduled activation and streaming. A static-only deployment cannot run this module. Existing MongoDB session/HTTPS/production-origin configuration still applies.
 
@@ -63,15 +63,15 @@ The project uses its existing native MongoDB connection rather than adding a sec
 
 | Model / collection | Persisted fields |
 | --- | --- |
-| `FestivalDecoration` / `festival_decorations` | `name`, `effectId`, `category`, `description`, `selectedEffects`, `enabled`, `published`, `intensity`, `animationSpeed`, `particleDensity`, `opacity`, `backgroundColor`, `displayPosition`, `greetingEnabled`, `greetingMessage`, `greetingColor`, `musicEnabled`, `musicUrl`, `priority`, `bannerImage`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt` |
+| `FestivalDecoration` / `festival_decorations` | `name`, `effectId`, `category`, `description`, `selectedEffects`, `enabled`, `published`, `intensity`, `animationSpeed`, `particleDensity`, `opacity`, `backgroundColor`, `displayPosition`, `greetingEnabled`, `greetingMessage`, `greetingColor`, `musicEnabled`, `musicUrl`, `musicVolume` (0–100), `priority`, `bannerImage`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt` |
 | `FestivalSchedule` / `festival_schedules` | `festivalId`, `startDate`, `endDate`, `startTime`, `endTime`, `timezone`, `recurringYearly`, `enabled`, `priority`, derived `startAt`/`endAt`, creator/updater identities and timestamps |
 | `DecorationActivityLog` / `decoration_activity` | `action`, `decorationId`, `festivalName`, `performedBy`, `performedByRole`, `previousValues`, `newValues`, `timestamp`, `remarks` |
 | `DecorationEffect` / `decoration_effects` | Real effect definition, common defaults, enabled status, updater identity and timestamps |
 | `GlobalDecorationSettings` / `decoration_settings` | Singleton `global`: master enabled, default intensity/speed/density, timezone, visitor hide, greeting/music switches, mobile optimization, reduced motion, updater and timestamps |
 | `DecorationRuntime` / `decoration_runtime` | Scheduler lease, schedule-write lease, manual control/suppressed occurrences, current active state and last activation |
-| `DecorationAsset` / `decoration_assets` | Validated image bytes, content type, creator and creation time |
+| `DecorationAsset` / `decoration_assets` | Validated banner or audio bytes, content type, creator and creation time |
 
-Banner uploads accept one JPG, PNG, WebP or GIF up to 2 MB. File signatures are checked on the server; SVG and arbitrary remote banner URLs are rejected. Images remain in MongoDB across backend restarts.
+Banner uploads accept one JPG, PNG, WebP or GIF up to 2 MB. Audio uploads accept one MP3, WAV, OGG or M4A file up to 10 MB. File signatures are checked on the server; SVG and arbitrary remote banner URLs are rejected. Uploaded media remains in MongoDB across backend restarts.
 
 ## API endpoints
 
@@ -103,9 +103,11 @@ All technical endpoints require the existing authenticated session plus the corr
 | POST | `/api/technical/decoration-settings/restore-defaults` | `settings`; retains festivals/schedules |
 | GET | `/api/technical/decoration-history` | `history`; `search`, `action`, `from`, `to`, `page` filters |
 | POST | `/api/technical/festival-assets` | `createFestival` or `editFestival`; multipart `image` |
+| POST | `/api/technical/festival-audio-assets` | `createFestival` or `editFestival`; multipart `audio` |
 | GET | `/api/public/festival-decorations/active` | Public, active configuration only |
 | GET | `/api/public/festival-decorations/events` | Public SSE stream of active configuration |
 | GET | `/api/public/festival-assets/:id` | Public validated banner bytes |
+| GET | `/api/public/festival-audio-assets/:id` | Public validated audio bytes |
 
 History has no edit/delete endpoint. Normal admin users cannot activate or publish by changing a submitted `published` field: create/update handlers force drafts, and publication is a separate permission-checked operation.
 

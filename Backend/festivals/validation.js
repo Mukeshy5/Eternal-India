@@ -15,6 +15,7 @@ const number = (value, min, max, integer = false) => typeof value === "number" &
 const text = (value, max) => typeof value === "string" && value.length <= max;
 const color = (value) => typeof value === "string" && /^#[a-f\d]{6}$/i.test(value);
 const assetPath = /^\/api\/public\/festival-assets\/[a-f\d]{24}$/i;
+const audioAssetPath = /^\/api\/public\/festival-audio-assets\/[a-f\d]{24}$/i;
 export function validateDecoration(body) {
   const fields = { ...animationDefaults, ...body };
   const errors = {};
@@ -31,9 +32,10 @@ export function validateDecoration(body) {
   if (!color(fields.backgroundColor) || !color(fields.greetingColor)) errors.colors = "Use valid six-digit hex colors.";
   if (!Object.hasOwn(displayPositions, fields.displayPosition)) errors.displayPosition = "Choose a display position.";
   if (!bool(fields.greetingEnabled) || !text(fields.greetingMessage, 200)) errors.greetingMessage = "Use a greeting of up to 200 characters.";
-  if (!bool(fields.musicEnabled) || !text(fields.musicUrl, 1000)) errors.musicUrl = "Use a valid music URL.";
-  if (fields.musicUrl) { try { const url = new URL(fields.musicUrl); if (url.protocol !== "https:" || url.username || url.password) throw new Error(); } catch { errors.musicUrl = "Music must use an HTTPS URL without credentials."; } }
-  if (fields.musicEnabled && !fields.musicUrl) errors.musicUrl = "Add a music URL before enabling music.";
+  if (!bool(fields.musicEnabled) || !text(fields.musicUrl, 1000)) errors.musicUrl = "Use a valid audio file URL.";
+  if (fields.musicUrl && !audioAssetPath.test(fields.musicUrl)) { try { const url = new URL(fields.musicUrl); if (url.protocol !== "https:" || url.username || url.password) throw new Error(); } catch { errors.musicUrl = "Use an uploaded festival audio file or an HTTPS URL without credentials."; } }
+  if (fields.musicEnabled && !fields.musicUrl) errors.musicUrl = "Upload an audio file or add an HTTPS audio URL before enabling audio.";
+  if (!number(fields.musicVolume, 0, 100, true)) errors.musicVolume = "Audio volume must be a whole number from 0 to 100.";
   if (!bool(body?.enabled)) errors.enabled = "Choose whether the festival is enabled.";
   if (!number(body?.priority ?? 0, 0, 1000, true)) errors.priority = "Priority must be a whole number between 0 and 1,000.";
   if (!text(body?.bannerImage ?? "", 100) || (body?.bannerImage && !assetPath.test(body.bannerImage))) errors.bannerImage = "Upload a valid festival banner.";

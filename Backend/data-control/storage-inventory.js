@@ -2,11 +2,11 @@ import { backupBucketName } from "./backup-store.js";
 import { fail } from "./catalog.js";
 
 const gridFsFiles = `${backupBucketName}.files`;
-const imageExtensions = new Map([["image/jpeg", ".jpg"], ["image/png", ".png"], ["image/webp", ".webp"], ["image/gif", ".gif"]]);
+const imageExtensions = new Map([["image/jpeg", ".jpg"], ["image/png", ".png"], ["image/webp", ".webp"], ["image/gif", ".gif"], ["audio/mpeg", ".mp3"], ["audio/wav", ".wav"], ["audio/ogg", ".ogg"], ["audio/mp4", ".m4a"]]);
 const imageExtension = mime => imageExtensions.get(mime) || "";
 const databaseSources = {
   offer_images: { label: "Offer images", field: "data", metadata: ["contentType"], name: file => `${file._id}${imageExtension(file.contentType)}` },
-  decoration_assets: { label: "Festival images", field: "data", metadata: ["contentType"], name: file => `${file._id}${imageExtension(file.contentType)}` },
+  decoration_assets: { label: "Festival media", field: "data", metadata: ["contentType"], name: file => `${file._id}${imageExtension(file.contentType)}` },
   employment_letter_images: { label: "Letter artwork", field: "bytes", name: file => `${file._id}.png` },
   staff: { label: "Staff photos", field: "photo", metadata: ["employeeId", "photoMime"], name: file => `${file.employeeId || file._id}${imageExtension(file.photoMime)}` },
   employment_letters: { label: "Employment letter PDFs", field: "pdf", metadata: ["letterNumber"], name: file => `${String(file.letterNumber || file._id).replaceAll("/", "-")}.pdf` },

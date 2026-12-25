@@ -13,12 +13,15 @@ export default function PublicDecorations({ enabled = true }) {
   const [playing, setPlaying] = useState(false);
   const [playingFor, setPlayingFor] = useState("");
   const [musicError, setMusicError] = useState("");
+  const [volume, setVolume] = useState(50);
   const audio = useRef(null);
   const decoration = state.enabled ? state.decorations[0] : null;
   const eligible = enabled && decoration && (decoration.displayPosition !== "homepage" || pathname === "/");
   const hidden = eligible && hiddenFor === decoration.id;
   const showMusic = eligible && !hidden && state.settings.musicEnabled && decoration.musicEnabled && decoration.musicUrl;
   const musicKey = `${decoration?.id}:${decoration?.musicUrl}`;
+  useEffect(() => { setVolume(decoration?.musicVolume ?? 50); }, [musicKey, decoration?.musicVolume]);
+  useEffect(() => { if (audio.current) audio.current.volume = Math.max(0, Math.min(100, volume)) / 100; }, [volume, showMusic]);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -68,13 +71,13 @@ export default function PublicDecorations({ enabled = true }) {
     setMusicError("");
     if (!element.paused) { element.pause(); setPlaying(false); return; }
     try { await element.play(); setPlayingFor(musicKey); setPlaying(true); }
-    catch { setPlaying(false); setMusicError("Music could not be played."); }
+    catch { setPlaying(false); setMusicError("Audio could not be played."); }
   }
   return createPortal(<div className={`public-decoration-host decoration-placement-${decoration.displayPosition}`} data-testid="public-decoration">
     {!hidden && <Suspense fallback={null}><DecorationRenderer decoration={decoration} reducedMotion={state.settings.reducedMotion} mobileOptimization={state.settings.mobileOptimization} greetingEnabled={state.settings.greetingEnabled} /></Suspense>}
     <div className="decoration-visitor-controls">
       {state.settings.visitorHideButton && <button type="button" onClick={() => { audio.current?.pause(); setPlaying(false); setHiddenFor(hidden ? "" : decoration.id); }}>{hidden ? "Show decoration" : "Hide decoration"}</button>}
-      {showMusic && <><audio ref={audio} src={decoration.musicUrl} preload="none" loop hidden /><button type="button" onClick={music}>{playing && playingFor === musicKey ? "Pause festival music" : "Play festival music"}</button></>}
+      {showMusic && <><audio ref={audio} src={decoration.musicUrl} preload="none" loop hidden /><button type="button" onClick={music}>{playing && playingFor === musicKey ? "Pause festival music" : "Play festival music"}</button><label className="decoration-audio-volume">Volume <input aria-label="Festival audio volume" type="range" min="0" max="100" step="1" value={volume} onChange={(event) => setVolume(Number(event.target.value))} /><span>{volume}%</span></label></>}
       {musicError && <span role="status">{musicError}</span>}
     </div>
   </div>, destination);

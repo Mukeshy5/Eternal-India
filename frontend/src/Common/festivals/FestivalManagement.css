@@ -80,6 +80,8 @@
 .festival-inline-warning { padding: 8px; border-left: 3px solid #c99c57; background: #fbf3df; color: #93743f !important; }
 .festival-banner-selection { display: flex; align-items: center; gap: 16px; margin-block: 12px; }
 .festival-banner-selection img { width: 120px; height: 80px; object-fit: contain; }
+.festival-audio-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-block: 12px; }
+.festival-audio-selection audio { width: min(100%, 360px); }
 .festival-settings-form { width: 100%; max-width: 920px !important; margin-inline: 0; }
 .festival-master-toggle { display: flex; align-items: center; gap: 16px; padding: 20px; margin: 24px 0; border: 1px solid #d6dfcc; border-radius: 9px; background: #f0f5e8; }
 .festival-master-toggle input { width: 24px; height: 24px; accent-color: #41663c; }

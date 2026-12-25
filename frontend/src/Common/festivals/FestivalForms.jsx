@@ -12,6 +12,7 @@ export function FestivalEditor({ data, can, busy, perform, onPreview, onSchedule
   const [editing, setEditing] = useState("");
   const [search, setSearch] = useState("");
   const file = useRef(null);
+  const audioFile = useRef(null);
   const change = (key, value) => { setForm((previous) => ({ ...previous, [key]: value })); setDirty(true); };
   const editable = can(editing ? "editFestival" : "createFestival");
   async function save(event) {
@@ -27,6 +28,14 @@ export function FestivalEditor({ data, can, busy, perform, onPreview, onSchedule
     const result = await perform("/festival-assets", { method: "POST", body }, "Banner uploaded. Save the festival to attach it.");
     if (result) change("bannerImage", result.image);
     if (file.current) file.current.value = "";
+  }
+  async function uploadAudio(event) {
+    const audio = event.target.files?.[0];
+    if (!audio) return;
+    const body = new FormData(); body.append("audio", audio);
+    const result = await perform("/festival-audio-assets", { method: "POST", body }, "Audio uploaded. Save the festival to attach it.");
+    if (result) { change("musicUrl", result.audio); change("musicEnabled", true); }
+    if (audioFile.current) audioFile.current.value = "";
   }
   async function publishAndActivate(festival) {
     await perform(async (signal) => {
@@ -56,6 +65,8 @@ export function FestivalEditor({ data, can, busy, perform, onPreview, onSchedule
       <AnimationFields form={form} change={change} />
       <FestivalField label="Optional festival banner" hint="JPG, PNG, WebP or GIF, up to 2 MB. Save after uploading."><input ref={file} name="banner" type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={!can("createFestival") && !can("editFestival")} onChange={upload} /></FestivalField>
       {form.bannerImage && <div className="festival-banner-selection"><img src={form.bannerImage} alt="Selected festival banner" /><button type="button" className="dashboard-button" onClick={() => change("bannerImage", "")}>Remove banner</button></div>}
+      <FestivalField label="Upload festival audio" hint="MP3, WAV, OGG or M4A, up to 10 MB. The audio is attached when you save the festival."><input ref={audioFile} name="festivalAudio" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a" disabled={!can("createFestival") && !can("editFestival")} onChange={uploadAudio} /></FestivalField>
+      {form.musicUrl && <div className="festival-audio-selection"><audio controls preload="metadata" src={form.musicUrl}>Your browser cannot preview this audio.</audio><button type="button" className="dashboard-button" onClick={() => { change("musicUrl", ""); change("musicEnabled", false); }}>Remove audio</button></div>}
       <div className="admin-tool-actions"><button className="dashboard-button dashboard-button-primary" type="submit" disabled={busy || !!effectsCompatibility(form.selectedEffects)}>Save draft</button>{can("effects") && <button type="button" className="dashboard-button" onClick={() => onPreview(form)}>Preview this draft</button>}</div>
     </fieldset>{!editable && <p className="festival-help">Your account can view this festival but cannot edit it.</p>}</form>
   </div>;
@@ -94,7 +105,7 @@ export function DecorationSettings({ settings, busy, perform }) {
   return <form className="admin-tool-card festival-form festival-settings-form" onSubmit={save}><h2>Global decoration settings</h2><p className="festival-help">Master OFF stops every public decoration immediately. Animation defaults apply when creating a new festival; saved designs retain their configuration.</p><fieldset disabled={busy}>
     <label className="festival-master-toggle"><input name="masterEnabled" type="checkbox" checked={form.enabled} onChange={(event) => change("enabled", event.target.checked)} /><span><strong>Master decoration system</strong><small>{form.enabled ? "ON — published decorations may run" : "OFF — public decorations are stopped"}</small></span></label>
     <div className="admin-tool-grid"><FestivalField label="Default intensity"><select name="defaultIntensity" value={form.defaultIntensity} onChange={(event) => change("defaultIntensity", event.target.value)}>{["low", "medium", "high"].map((value) => <option key={value}>{value}</option>)}</select></FestivalField><FestivalField label="Default speed"><input name="defaultAnimationSpeed" type="number" required min="0.25" max="3" step="0.25" value={form.defaultAnimationSpeed} onChange={(event) => change("defaultAnimationSpeed", Number(event.target.value))} /></FestivalField><FestivalField label="Default particle density"><input name="defaultParticleDensity" type="number" required min="1" max="120" step="1" value={form.defaultParticleDensity} onChange={(event) => change("defaultParticleDensity", Number(event.target.value))} /></FestivalField><FestivalField label="Default timezone"><input name="defaultTimezone" required maxLength={100} value={form.timezone} onChange={(event) => change("timezone", event.target.value)} /></FestivalField></div>
-    {Object.entries({ visitorHideButton: "Visitor Hide Decoration control", greetingEnabled: "Public greeting banners", musicEnabled: "Optional background music (visitor consent required)", mobileOptimization: "Optimize particles on mobile", reducedMotion: "Respect prefers-reduced-motion" }).map(([key, label]) => <label className="festival-check" key={key}><input name={key} type="checkbox" checked={form[key]} onChange={(event) => change(key, event.target.checked)} />{label}</label>)}
+    {Object.entries({ visitorHideButton: "Visitor Hide Decoration control", greetingEnabled: "Public greeting banners", musicEnabled: "Optional website audio (visitor consent required)", mobileOptimization: "Optimize particles on mobile", reducedMotion: "Respect prefers-reduced-motion" }).map(([key, label]) => <label className="festival-check" key={key}><input name={key} type="checkbox" checked={form[key]} onChange={(event) => change(key, event.target.checked)} />{label}</label>)}
     <div className="admin-tool-actions"><button className="dashboard-button dashboard-button-primary">Save global settings</button><button type="button" className="dashboard-button" onClick={async () => { if (window.confirm("Restore all global decoration defaults? Master decorations will be ON; festivals and schedules will be retained.")) { const result = await perform("/decoration-settings/restore-defaults", { method: "POST", body: "{}" }, "Global defaults restored."); if (result) setForm({ ...globalDecorationDefaults, ...result.settings }); } }}>Restore defaults</button></div>
   </fieldset></form>;
 }

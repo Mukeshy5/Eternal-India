@@ -9,7 +9,7 @@ import { technicalGuard, technicalAccess } from "./permissions.js";
 import { asId, validId, validDate, validateDecoration, validateSchedule, validateSettings, zonedDate } from "./validation.js";
 import { currentOccurrence, occurrenceKey, schedulesConflict } from "./scheduling.js";
 import { createDecorationScheduler } from "./scheduler.js";
-import { activityForFestival, removeUnusedImage } from "../lib/database-cleanup.js";
+import { activityForFestival, removeUnusedAsset, removeUnusedImage } from "../lib/database-cleanup.js";
 import { optimizedImage } from "../data-control/optimization.js";
 import { createHash } from "node:crypto";
 
@@ -20,6 +20,14 @@ const imageType = (bytes) => {
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
   if (["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6))) return "image/gif";
   if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  return null;
+};
+const audioType = (bytes) => {
+  if (bytes.length >= 3 && bytes.toString("ascii", 0, 3) === "ID3") return "audio/mpeg";
+  if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) return "audio/mpeg";
+  if (bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WAVE") return "audio/wav";
+  if (bytes.length >= 4 && bytes.toString("ascii", 0, 4) === "OggS") return "audio/ogg";
+  if (bytes.length >= 12 && bytes.toString("ascii", 4, 8) === "ftyp") return "audio/mp4";
   return null;
 };
 
@@ -58,9 +66,22 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
   };
   const assertBanner = async (decoration, res) => {
     if (!decoration.bannerImage) return true;
-    const found = await db.collection("decoration_assets").findOne({ _id: asId(decoration.bannerImage.split("/").at(-1)) }, { projection: { _id: 1 } });
+    const found = await db.collection("decoration_assets").findOne({ _id: asId(decoration.bannerImage.split("/").at(-1)), contentType: { $regex: "^image/" } }, { projection: { _id: 1 } });
     if (!found) { res.status(400).json({ message: "This banner is unavailable. Upload it again." }); return false; }
     return true;
+  };
+  const assertAudio = async (decoration, res) => {
+    if (!decoration.musicUrl?.startsWith("/api/public/festival-audio-assets/")) return true;
+    const id = decoration.musicUrl.split("/").at(-1);
+    if (!validId(id)) { res.status(400).json({ message: "Upload a valid festival audio file." }); return false; }
+    const found = await db.collection("decoration_assets").findOne({ _id: asId(id), contentType: { $regex: "^audio/" } }, { projection: { _id: 1 } });
+    if (!found) { res.status(400).json({ message: "This audio file is unavailable. Upload it again." }); return false; }
+    return true;
+  };
+  const keepUploadedAsset = async (path) => {
+    if (!path?.startsWith("/api/public/")) return;
+    const id = path.split("/").at(-1);
+    if (validId(id)) await db.collection("decoration_assets").updateOne({ _id: asId(id) }, { $unset: { expiresAt: "" } });
   };
   router.get("/decoration-dashboard", ...allow("dashboard"), async (_req, res) => res.json(await scheduler.dashboard()));
   router.get("/decoration-effects", ...allow("effects"), async (_req, res) => res.json({ effects: await db.collection("decoration_effects").find({}).sort({ group: 1, name: 1 }).toArray() }));
@@ -78,22 +99,22 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
   const createFestival = async (req, res) => {
     const { errors, decoration } = validateDecoration(req.body);
     if (Object.keys(errors).length) return fail(res, errors);
-    if (!await assertBanner(decoration, res)) return;
+    if (!await assertBanner(decoration, res) || !await assertAudio(decoration, res)) return;
     const now = scheduler.clock();
     const record = { ...decoration, published: false, createdBy: actorFor(req), updatedBy: actorFor(req), createdAt: now, updatedAt: now };
     const result = await db.collection("festival_decorations").insertOne(record); record._id = result.insertedId;
-    if (record.bannerImage) await db.collection("decoration_assets").updateOne({ _id: asId(record.bannerImage.split("/").at(-1)) }, { $unset: { expiresAt: "" } });
+    await keepUploadedAsset(record.bannerImage); await keepUploadedAsset(record.musicUrl);
     await audit(req, "festival_created", null, record); res.status(201).json({ festival: record });
   };
   const updateFestival = async (req, res) => {
     const previous = await getFestival(req, res); if (!previous) return;
     const { errors, decoration } = validateDecoration(req.body);
     if (Object.keys(errors).length) return fail(res, errors);
-    if (!await assertBanner(decoration, res)) return;
+    if (!await assertBanner(decoration, res) || !await assertAudio(decoration, res)) return;
     // Editing a published record creates a draft. Publishing permission is required again.
     const changes = { ...decoration, published: false, updatedBy: actorFor(req), updatedAt: scheduler.clock() };
     await db.collection("festival_decorations").updateOne({ _id: previous._id }, { $set: changes });
-    if (decoration.bannerImage) await db.collection("decoration_assets").updateOne({ _id: asId(decoration.bannerImage.split("/").at(-1)) }, { $unset: { expiresAt: "" } });
+    await keepUploadedAsset(decoration.bannerImage); await keepUploadedAsset(decoration.musicUrl);
     // Replaced images are retained until backup-gated Data Control optimization.
     await audit(req, "festival_updated", previous, { ...previous, ...changes });
     await scheduler.reconcile(); res.json({ festival: { ...previous, ...changes } });
@@ -107,6 +128,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
       await scheduler.reconcile();
       await db.collection("decoration_activity").deleteMany(activityForFestival(previous._id.toString()));
       await removeUnusedImage(db, previous.bannerImage, "decoration_assets", "festival_decorations", "bannerImage");
+      await removeUnusedAsset(db, previous.musicUrl, "decoration_assets", "festival_decorations", "musicUrl", "/api/public/festival-audio-assets/");
       res.sendStatus(204);
     });
   };
@@ -241,12 +263,26 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     const result = await db.collection("decoration_assets").findOneAndUpdate({ sha256, "createdBy.id": createdBy.id }, { $setOnInsert: { data: image.bytes, contentType: image.contentType, createdAt: scheduler.clock(), expiresAt: new Date(Date.now() + 86400000), createdBy } }, { upsert: true, returnDocument: "after" });
     res.status(201).json({ image: `/api/public/festival-assets/${result._id}` });
   });
+  const audioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 1 } }).single("audio");
+  router.post("/festival-audio-assets", ...allow(["createFestival", "editFestival"]), (req, res, next) => audioUpload(req, res, (error) => error ? res.status(400).json({ message: "Upload one audio file up to 10 MB." }) : next()), async (req, res) => {
+    const contentType = req.file && audioType(req.file.buffer);
+    if (!contentType) return fail(res, { audio: "Use an MP3, WAV, OGG or M4A audio file." });
+    const bytes = req.file.buffer, sha256 = createHash("sha256").update(bytes).digest("hex"), createdBy = actorFor(req);
+    const result = await db.collection("decoration_assets").findOneAndUpdate({ sha256, "createdBy.id": createdBy.id }, { $setOnInsert: { data: bytes, contentType, createdAt: scheduler.clock(), expiresAt: new Date(Date.now() + 86400000), createdBy } }, { upsert: true, returnDocument: "after" });
+    res.status(201).json({ audio: `/api/public/festival-audio-assets/${result._id}` });
+  });
   app.use("/api/technical", router);
   app.get("/api/public/festival-assets/:id", async (req, res) => {
     if (!validId(req.params.id)) return res.status(404).json({ message: "Image not found." });
-    const image = await db.collection("decoration_assets").findOne({ _id: asId(req.params.id) });
+    const image = await db.collection("decoration_assets").findOne({ _id: asId(req.params.id), contentType: { $regex: "^image/" } });
     if (!image) return res.status(404).json({ message: "Image not found." });
     res.set({ "Content-Type": image.contentType, "Cache-Control": "public, max-age=86400, immutable", "X-Content-Type-Options": "nosniff" }).send(Buffer.from(image.data.buffer));
+  });
+  app.get("/api/public/festival-audio-assets/:id", async (req, res) => {
+    if (!validId(req.params.id)) return res.status(404).json({ message: "Audio not found." });
+    const audio = await db.collection("decoration_assets").findOne({ _id: asId(req.params.id), contentType: { $regex: "^audio/" } });
+    if (!audio) return res.status(404).json({ message: "Audio not found." });
+    res.set({ "Content-Type": audio.contentType, "Cache-Control": "public, max-age=86400, immutable", "X-Content-Type-Options": "nosniff" }).send(Buffer.from(audio.data.buffer));
   });
   const publicLimit = rateLimit({ windowMs: 60000, limit: 120, standardHeaders: "draft-8", legacyHeaders: false, message: { message: "Please wait a moment before refreshing decorations." } });
   app.get("/api/public/festival-decorations/active", publicLimit, async (_req, res) => { await ready; res.json(await scheduler.publicState()); });
