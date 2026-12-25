@@ -36,7 +36,7 @@ export default function FestivalManagement({ admin, onBack, onUnauthorized, onLo
   const actionLock = useRef(false);
   const mounted = useRef(false);
   const actionController = useRef(null);
-  const reload = useCallback(() => setRefresh((value) => value + 1), []);
+  const reload = useCallback(() => { setLoading(true); setRefresh((value) => value + 1); }, []);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; actionController.current?.abort(); }; }, []);
   useEffect(() => {
     const changed = (event) => {
@@ -49,7 +49,7 @@ export default function FestivalManagement({ admin, onBack, onUnauthorized, onLo
     const controller = new AbortController();
     const has = (key) => permissionKey.split(",").includes(key);
     const load = async () => {
-      setLoading(true); setError("");
+      setError("");
       const needsDashboard = section === "dashboard" && has("dashboard");
       const needsEffects = ["effects", "festivals", "preview", "active"].includes(section) && has("effects");
       const needsFestivals = ["festivals", "schedules", "preview", "active"].includes(section) && has("dashboard");
@@ -93,7 +93,7 @@ export default function FestivalManagement({ admin, onBack, onUnauthorized, onLo
     } catch (failure) { if (mounted.current && !controller.signal.aborted) { setError(failure.message); if (failure.status === 401) onUnauthorized(); } return false; }
     finally { actionLock.current = false; if (mounted.current) { setBusy(false); reload(); } }
   }
-  const choose = (value) => { if (navigation && !navigation.confirmNavigation()) return; setSection(value); setError(""); setNotice(""); window.scrollTo({ top: 0, behavior: "instant" }); };
+  const choose = (value) => { if (navigation && !navigation.confirmNavigation()) return; setLoading(true); setSection(value); setError(""); setNotice(""); window.scrollTo({ top: 0, behavior: "instant" }); };
   const preview = (festival) => { setPreviewDraft(festival); choose("preview"); };
   const master = (enabled) => perform("/decoration-settings", { method: "PUT", body: JSON.stringify({ ...data.settings, enabled }) }, enabled ? "Decoration system enabled." : "Master OFF applied. All public decorations have stopped.");
   const sectionTitle = sections.find((entry) => entry[0] === section)?.[1];

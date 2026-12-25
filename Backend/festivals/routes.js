@@ -41,10 +41,17 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     if (stopped) return;
     await scheduler.reconcile();
     const interval = schedulerOptions?.intervalMs ?? 1000;
-    if (interval > 0 && !stopped) { timer = setInterval(() => { void scheduler.reconcile().catch((error) => console.error("Festival scheduler:", error.name)); }, interval); timer.unref(); }
+    if (interval > 0 && !stopped) {
+      const poll = async () => {
+        if (stopped) return;
+        try { await scheduler.reconcile(); } catch (error) { console.error("Festival scheduler:", error.name); }
+        if (!stopped) { timer = setTimeout(poll, interval); timer.unref(); }
+      };
+      timer = setTimeout(poll, interval); timer.unref();
+    }
   }).catch((error) => console.error("Festival initialization:", error.name));
   const stop = scheduler.stop;
-  scheduler.stop = async () => { stopped = true; if (timer) clearInterval(timer); await ready.catch(() => {}); await stop(); };
+  scheduler.stop = async () => { stopped = true; if (timer) clearTimeout(timer); await ready.catch(() => {}); await stop(); };
   const router = express.Router();
   const allow = (permission) => technicalGuard(requireAdmin, config, permission);
   router.use(async (_req, _res, next) => { await ready; next(); });
@@ -92,7 +99,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     const changes = { enabled: req.body.enabled, updatedAt: scheduler.clock(), updatedBy: actorFor(req) };
     await db.collection("decoration_effects").updateOne({ _id: previous._id }, { $set: changes });
     await audit(req, "effect_updated", previous, { ...previous, ...changes });
-    await scheduler.reconcile(); res.json({ effect: { ...previous, ...changes } });
+    await scheduler.reconcile({ force: true }); res.json({ effect: { ...previous, ...changes } });
   });
   router.get("/festival-decorations/active", ...allow("dashboard"), async (_req, res) => res.json(await scheduler.publicState()));
   const listFestivals = async (_req, res) => res.json({ festivals: await db.collection("festival_decorations").find({}).sort({ updatedAt: -1, _id: -1 }).limit(1000).toArray() });
@@ -117,7 +124,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     await keepUploadedAsset(decoration.bannerImage); await keepUploadedAsset(decoration.musicUrl);
     // Replaced images are retained until backup-gated Data Control optimization.
     await audit(req, "festival_updated", previous, { ...previous, ...changes });
-    await scheduler.reconcile(); res.json({ festival: { ...previous, ...changes } });
+    await scheduler.reconcile({ force: true }); res.json({ festival: { ...previous, ...changes } });
   };
   const deleteFestival = async (req, res) => {
     return withScheduleLock(res, async () => {
@@ -125,7 +132,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
       await db.collection("festival_decorations").deleteOne({ _id: previous._id });
       await db.collection("festival_schedules").deleteMany({ festivalId: previous._id.toString() });
       await db.collection("decoration_runtime").updateOne({ _id: "control", manualId: previous._id.toString() }, { $set: { manualId: null, manualUntil: null } });
-      await scheduler.reconcile();
+      await scheduler.reconcile({ force: true });
       await db.collection("decoration_activity").deleteMany(activityForFestival(previous._id.toString()));
       await removeUnusedImage(db, previous.bannerImage, "decoration_assets", "festival_decorations", "bannerImage");
       await removeUnusedAsset(db, previous.musicUrl, "decoration_assets", "festival_decorations", "musicUrl", "/api/public/festival-audio-assets/");
@@ -144,7 +151,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     if (typeof req.body?.enabled !== "boolean") return fail(res, { enabled: "Choose enabled or disabled." });
     const changes = { enabled: req.body.enabled, updatedAt: scheduler.clock(), updatedBy: actorFor(req) };
     await db.collection("festival_decorations").updateOne({ _id: previous._id }, { $set: changes });
-    await audit(req, "festival_toggled", previous, { ...previous, ...changes }); await scheduler.reconcile(); res.json({ festival: { ...previous, ...changes } });
+    await audit(req, "festival_toggled", previous, { ...previous, ...changes }); await scheduler.reconcile({ force: true }); res.json({ festival: { ...previous, ...changes } });
   });
   router.patch("/festival-decorations/:id/publish", ...allow("publish"), async (req, res) => {
     const previous = await getFestival(req, res); if (!previous) return;
@@ -156,7 +163,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     const changes = { published: req.body.published, updatedAt: scheduler.clock(), updatedBy: actorFor(req) };
     await db.collection("festival_decorations").updateOne({ _id: previous._id }, { $set: changes });
     await audit(req, req.body.published ? "decoration_published" : "decoration_unpublished", previous, { ...previous, ...changes });
-    await scheduler.reconcile(); res.json({ festival: { ...previous, ...changes } });
+    await scheduler.reconcile({ force: true }); res.json({ festival: { ...previous, ...changes } });
   });
   router.post("/festival-decorations/:id/activate", ...allow("activate"), async (req, res) => {
     const festival = await getFestival(req, res); if (!festival) return;
@@ -169,7 +176,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     const changes = { manualId: festival._id.toString(), manualUntil: ends[0] || null, activatedAt: now };
     await db.collection("decoration_runtime").updateOne({ _id: "control" }, { $set: changes });
     await audit(req, "manual_activation", previous, { ...changes, festivalId: festival._id.toString(), name: festival.name });
-    await scheduler.reconcile(); res.json(await scheduler.publicState());
+    await scheduler.reconcile({ force: true }); res.json(await scheduler.publicState());
   });
   router.post("/festival-decorations/:id/deactivate", ...allow("activate"), async (req, res) => {
     const festival = await getFestival(req, res); if (!festival) return;
@@ -180,7 +187,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     const changes = { manualId: previous.manualId === festival._id.toString() ? null : previous.manualId, manualUntil: previous.manualId === festival._id.toString() ? null : previous.manualUntil };
     await db.collection("decoration_runtime").updateOne({ _id: "control" }, { $set: changes, ...(suppressed.length ? { $addToSet: { suppressed: { $each: suppressed } } } : {}) });
     await audit(req, "manual_deactivation", previous, { ...changes, festivalId: festival._id.toString(), name: festival.name, suppressed }, "Current scheduled occurrences stay OFF until they expire.");
-    await scheduler.reconcile(); res.json(await scheduler.publicState());
+    await scheduler.reconcile({ force: true }); res.json(await scheduler.publicState());
   });
 
   async function saveSchedule(req, res) {
@@ -201,7 +208,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
       if (previous) await db.collection("festival_schedules").updateOne({ _id: previous._id }, { $set: record });
       else { record.createdAt = now; record.createdBy = actorFor(req); record._id = (await db.collection("festival_schedules").insertOne(record)).insertedId; }
       await audit(req, previous ? "schedule_updated" : "schedule_created", previous, { ...record, name: festival.name }, `Timezone: ${schedule.timezone}`);
-      await scheduler.reconcile(); res.status(previous ? 200 : 201).json({ schedule: { ...previous, ...record } });
+      await scheduler.reconcile({ force: true }); res.status(previous ? 200 : 201).json({ schedule: { ...previous, ...record } });
     });
   }
   router.get("/festival-schedules", ...allow("dashboard"), async (_req, res) => res.json({ schedules: await db.collection("festival_schedules").find({}).sort({ updatedAt: -1 }).limit(1000).toArray() }));
@@ -214,7 +221,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
       if (!previous) return res.status(404).json({ message: "Schedule not found." });
       await db.collection("festival_schedules").deleteOne({ _id: previous._id });
       await db.collection("decoration_activity").deleteMany({ $or: [{ "previousValues._id": previous._id }, { "newValues._id": previous._id }] });
-      await scheduler.reconcile(); res.sendStatus(204);
+      await scheduler.reconcile({ force: true }); res.sendStatus(204);
     });
   });
   router.get("/decoration-settings", ...allow(["dashboard", "settings"]), async (req, res) => res.json({ settings: await db.collection("decoration_settings").findOne({ _id: "global" }), permissions: technicalAccess(req.admin, config).permissions }));
@@ -224,7 +231,7 @@ export function registerFestivalRoutes({ app, db, requireAdmin, config, schedule
     const previous = await db.collection("decoration_settings").findOne({ _id: "global" });
     const changes = { ...settings, updatedAt: scheduler.clock(), updatedBy: actorFor(req) };
     await db.collection("decoration_settings").updateOne({ _id: "global" }, { $set: changes });
-    await audit(req, restore ? "settings_restored" : "settings_updated", previous, changes); await scheduler.reconcile(); res.json({ settings: { ...previous, ...changes } });
+    await audit(req, restore ? "settings_restored" : "settings_updated", previous, changes); await scheduler.reconcile({ force: true }); res.json({ settings: { ...previous, ...changes } });
   };
   router.put("/decoration-settings", ...allow("settings"), (req, res) => saveSettings(req, res));
   router.post("/decoration-settings/restore-defaults", ...allow("settings"), (req, res) => saveSettings(req, res, true));

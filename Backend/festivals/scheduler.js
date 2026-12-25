@@ -8,7 +8,8 @@ const hash = (value) => createHash("sha256").update(JSON.stringify(value)).diges
 export function createDecorationScheduler(db, { clock = () => new Date(), intervalMs = 1000 } = {}) {
   const events = new EventEmitter(); events.setMaxListeners(0);
   const owner = randomUUID();
-  let work = Promise.resolve();
+  let work = null;
+  let rerunRequested = false;
   let stopped = false;
   let lastPublicHash = "";
 
@@ -64,10 +65,19 @@ export function createDecorationScheduler(db, { clock = () => new Date(), interv
       await db.collection("decoration_runtime").updateOne({ _id: "lease", owner }, { $set: { until: new Date(0) } });
     }
   }
-  function reconcile() {
-    const next = work.then(reconcileOnce);
-    work = next.catch(() => {});
-    return next;
+  function reconcile({ force = false } = {}) {
+    if (work) {
+      if (force) rerunRequested = true;
+      return work;
+    }
+    const next = Promise.resolve().then(async () => {
+      do {
+        rerunRequested = false;
+        await reconcileOnce();
+      } while (rerunRequested && !stopped);
+    });
+    work = next.finally(() => { work = null; });
+    return work;
   }
   async function readPublicState() {
     const now = clock();
@@ -97,7 +107,6 @@ export function createDecorationScheduler(db, { clock = () => new Date(), interv
   }
   async function publicState() { await reconcile(); return readPublicState(); }
   async function dashboard() {
-    await reconcile();
     const now = clock();
     const [effects, schedules, festivals, runtime, settings, recentActivity] = await Promise.all([
       db.collection("decoration_effects").find({}, { projection: { _id: 1, enabled: 1 } }).toArray(),
@@ -109,7 +118,14 @@ export function createDecorationScheduler(db, { clock = () => new Date(), interv
     const upcoming = schedules.filter((schedule) => schedule.enabled && byId.get(schedule.festivalId)?.enabled).map((schedule) => ({ scheduleId: schedule._id, festivalId: schedule.festivalId, name: byId.get(schedule.festivalId)?.name, ...nextOccurrence(schedule, now) })).filter((item) => item.start).sort((a, b) => a.start - b.start);
     return { stats: { totalEffects: effects.length, scheduledFestivals: new Set(schedules.filter((schedule) => schedule.enabled).map((schedule) => schedule.festivalId)).size, activeDecorations: runtime?.active?.length || 0, upcomingFestivals: upcoming.length, expiredDecorations: new Set(schedules.filter((schedule) => !schedule.recurringYearly && new Date(schedule.endAt) <= now).map((schedule) => schedule.festivalId)).size, enabledEffects: effects.filter((effect) => effect.enabled).length, disabledEffects: effects.filter((effect) => !effect.enabled).length, totalFestivals: festivals.length }, activeFestival: runtime?.active?.length ? byId.get(runtime.active[0].decorationId)?.name : null, nextFestival: upcoming[0] || null, upcoming: upcoming.slice(0, 8), status: !settings?.enabled ? "Master OFF" : runtime?.active?.length ? "Active" : "Waiting for a published festival", lastActivationDate: runtime?.lastActivatedAt || null, lastModifiedBy: recentActivity.find((item) => item.performedByRole !== "system")?.performedBy || null, recentlyUpdated: festivals.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5), recentActivity, serverTime: now };
   }
-  const timer = intervalMs > 0 ? setInterval(() => { void reconcile().catch((error) => console.error("Festival scheduler:", error.name)); }, intervalMs) : null;
-  timer?.unref();
-  return { events, reconcile, publicState, dashboard, clock, async stop() { stopped = true; if (timer) clearInterval(timer); events.emit("stop"); await work; } };
+  let timer;
+  if (intervalMs > 0) {
+    const poll = async () => {
+      if (stopped) return;
+      try { await reconcile(); } catch (error) { console.error("Festival scheduler:", error.name); }
+      if (!stopped) { timer = setTimeout(poll, intervalMs); timer.unref(); }
+    };
+    timer = setTimeout(poll, intervalMs); timer.unref();
+  }
+  return { events, reconcile, publicState, dashboard, clock, async stop() { stopped = true; if (timer) clearTimeout(timer); events.emit("stop"); await work; } };
 }
