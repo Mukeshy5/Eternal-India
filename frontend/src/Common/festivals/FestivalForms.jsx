@@ -13,6 +13,7 @@ export function FestivalEditor({ data, can, busy, perform, onPreview, onSchedule
   const [search, setSearch] = useState("");
   const file = useRef(null);
   const audioFile = useRef(null);
+  const videoFile = useRef(null);
   const change = (key, value) => { setForm((previous) => ({ ...previous, [key]: value })); setDirty(true); };
   const editable = can(editing ? "editFestival" : "createFestival");
   async function save(event) {
@@ -36,6 +37,14 @@ export function FestivalEditor({ data, can, busy, perform, onPreview, onSchedule
     const result = await perform("/festival-audio-assets", { method: "POST", body }, "Audio uploaded. Save the festival to attach it.");
     if (result) { change("musicUrl", result.audio); change("musicEnabled", true); }
     if (audioFile.current) audioFile.current.value = "";
+  }
+  async function uploadVideo(event) {
+    const video = event.target.files?.[0];
+    if (!video) return;
+    const body = new FormData(); body.append("video", video);
+    const result = await perform("/festival-video-assets", { method: "POST", body }, "Video uploaded. Save the festival to attach it.");
+    if (result) { change("videoUrl", result.video); change("videoEnabled", true); }
+    if (videoFile.current) videoFile.current.value = "";
   }
   async function publishAndActivate(festival) {
     await perform(async (signal) => {
@@ -67,6 +76,8 @@ export function FestivalEditor({ data, can, busy, perform, onPreview, onSchedule
       {form.bannerImage && <div className="festival-banner-selection"><img src={apiAssetUrl(form.bannerImage)} alt="Selected festival banner" /><button type="button" className="dashboard-button" onClick={() => change("bannerImage", "")}>Remove banner</button></div>}
       <FestivalField label="Upload festival audio" hint="MP3, WAV, OGG or M4A, up to 10 MB. The audio is attached when you save the festival."><input ref={audioFile} name="festivalAudio" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a" disabled={!can("createFestival") && !can("editFestival")} onChange={uploadAudio} /></FestivalField>
       {form.musicUrl && <div className="festival-audio-selection"><audio controls preload="metadata" src={apiAssetUrl(form.musicUrl)}>Your browser cannot preview this audio.</audio><button type="button" className="dashboard-button" onClick={() => { change("musicUrl", ""); change("musicEnabled", false); }}>Remove audio</button></div>}
+      <FestivalField label="Upload festival video" hint="MP4 or WebM, up to 12 MB. The video is attached when you save the festival."><input ref={videoFile} name="festivalVideo" type="file" accept="video/mp4,video/webm,.mp4,.m4v,.webm" disabled={!can("createFestival") && !can("editFestival")} onChange={uploadVideo} /></FestivalField>
+      {form.videoUrl && <div className="festival-video-selection"><video controls playsInline preload="metadata" src={apiAssetUrl(form.videoUrl)}>Your browser cannot preview this video.</video><button type="button" className="dashboard-button" onClick={() => { change("videoUrl", ""); change("videoEnabled", false); }}>Remove video</button></div>}
       <div className="admin-tool-actions"><button className="dashboard-button dashboard-button-primary" type="submit" disabled={busy || !!effectsCompatibility(form.selectedEffects)}>Save draft</button>{can("effects") && <button type="button" className="dashboard-button" onClick={() => onPreview(form)}>Preview this draft</button>}</div>
     </fieldset>{!editable && <p className="festival-help">Your account can view this festival but cannot edit it.</p>}</form>
   </div>;

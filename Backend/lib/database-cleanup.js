@@ -23,10 +23,11 @@ export async function cleanupDatabase(db, { apply = false, now = new Date() } = 
   const orphanAttendance = db.collection("staff_attendance").aggregate([{ $lookup: { from: "staff", localField: "staffId", foreignField: "_id", pipeline: [{ $match: { deletedAt: null } }, { $project: { _id: 1 } }], as: "person" } }, { $match: { person: { $size: 0 } } }, { $project: { _id: 1 } }]);
   counts.orphanAttendance = 0;
   for await (const record of orphanAttendance) { if (apply) await db.collection("staff_attendance").deleteOne({ _id: record._id }); counts.orphanAttendance++; }
-  for (const [name, owners, field, prefix] of [["offer_images", "tour_promotions", "offerImage", "/api/offer-images/"], ["decoration_assets", "festival_decorations", "bannerImage", "/api/public/festival-assets/"], ["decoration_assets", "festival_decorations", "musicUrl", "/api/public/festival-audio-assets/"]]) {
+  for (const [name, owners, field, prefix] of [["offer_images", "tour_promotions", "offerImage", "/api/offer-images/"], ["decoration_assets", "festival_decorations", "bannerImage", "/api/public/festival-assets/"], ["decoration_assets", "festival_decorations", "musicUrl", "/api/public/festival-audio-assets/"], ["decoration_assets", "festival_decorations", "videoUrl", "/api/public/festival-video-assets/"]]) {
     counts[name] ??= 0;
     for await (const record of db.collection(name).find({}, { projection: { _id: 1, createdAt: 1, expiresAt: 1, contentType: 1 } })) {
-      if (name === "decoration_assets" && ((field === "musicUrl") !== record.contentType?.startsWith("audio/"))) continue;
+      const contentType = field === "musicUrl" ? "audio/" : field === "videoUrl" ? "video/" : "image/";
+      if (name === "decoration_assets" && !record.contentType?.startsWith(contentType)) continue;
       const referenced = await db.collection(owners).findOne({ [field]: `${prefix}${record._id}` }, { projection: { _id: 1 } });
       if (referenced) { if (apply && record.expiresAt) await db.collection(name).updateOne({ _id: record._id }, { $unset: { expiresAt: "" } }); continue; }
       // Allow a full day for an upload currently being edited in another tab.

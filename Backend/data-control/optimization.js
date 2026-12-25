@@ -7,8 +7,9 @@ import { walkFiles, safePath } from "./service.js";
 
 const assets = [
   { collection: "offer_images", owners: "tour_promotions", field: "offerImage", prefix: "/api/offer-images/" },
-  { collection: "decoration_assets", owners: "festival_decorations", field: "bannerImage", prefix: "/api/public/festival-assets/", isAsset: record => !record.contentType?.startsWith("audio/") },
+  { collection: "decoration_assets", owners: "festival_decorations", field: "bannerImage", prefix: "/api/public/festival-assets/", isAsset: record => record.contentType?.startsWith("image/") },
   { collection: "decoration_assets", owners: "festival_decorations", field: "musicUrl", prefix: "/api/public/festival-audio-assets/", isAsset: record => record.contentType?.startsWith("audio/") },
+  { collection: "decoration_assets", owners: "festival_decorations", field: "videoUrl", prefix: "/api/public/festival-video-assets/", isAsset: record => record.contentType?.startsWith("video/") },
 ];
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const binary = value => Buffer.isBuffer(value) ? value : Buffer.from(value.buffer);

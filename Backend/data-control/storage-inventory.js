@@ -2,7 +2,7 @@ import { backupBucketName } from "./backup-store.js";
 import { fail } from "./catalog.js";
 
 const gridFsFiles = `${backupBucketName}.files`;
-const imageExtensions = new Map([["image/jpeg", ".jpg"], ["image/png", ".png"], ["image/webp", ".webp"], ["image/gif", ".gif"], ["audio/mpeg", ".mp3"], ["audio/wav", ".wav"], ["audio/ogg", ".ogg"], ["audio/mp4", ".m4a"]]);
+const imageExtensions = new Map([["image/jpeg", ".jpg"], ["image/png", ".png"], ["image/webp", ".webp"], ["image/gif", ".gif"], ["audio/mpeg", ".mp3"], ["audio/wav", ".wav"], ["audio/ogg", ".ogg"], ["audio/mp4", ".m4a"], ["video/mp4", ".mp4"], ["video/webm", ".webm"]]);
 const imageExtension = mime => imageExtensions.get(mime) || "";
 const databaseSources = {
   offer_images: { label: "Offer images", field: "data", metadata: ["contentType"], name: file => `${file._id}${imageExtension(file.contentType)}` },

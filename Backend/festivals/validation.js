@@ -16,6 +16,7 @@ const text = (value, max) => typeof value === "string" && value.length <= max;
 const color = (value) => typeof value === "string" && /^#[a-f\d]{6}$/i.test(value);
 const assetPath = /^\/api\/public\/festival-assets\/[a-f\d]{24}$/i;
 const audioAssetPath = /^\/api\/public\/festival-audio-assets\/[a-f\d]{24}$/i;
+const videoAssetPath = /^\/api\/public\/festival-video-assets\/[a-f\d]{24}$/i;
 export function validateDecoration(body) {
   const fields = { ...animationDefaults, ...body };
   const errors = {};
@@ -36,6 +37,9 @@ export function validateDecoration(body) {
   if (fields.musicUrl && !audioAssetPath.test(fields.musicUrl)) { try { const url = new URL(fields.musicUrl); if (url.protocol !== "https:" || url.username || url.password) throw new Error(); } catch { errors.musicUrl = "Use an uploaded festival audio file or an HTTPS URL without credentials."; } }
   if (fields.musicEnabled && !fields.musicUrl) errors.musicUrl = "Upload an audio file or add an HTTPS audio URL before enabling audio.";
   if (!number(fields.musicVolume, 0, 100, true)) errors.musicVolume = "Audio volume must be a whole number from 0 to 100.";
+  if (!bool(fields.videoEnabled) || !text(fields.videoUrl, 1000)) errors.videoUrl = "Use a valid festival video URL.";
+  if (fields.videoUrl && !videoAssetPath.test(fields.videoUrl)) { try { const url = new URL(fields.videoUrl); if (url.protocol !== "https:" || url.username || url.password) throw new Error(); } catch { errors.videoUrl = "Use an uploaded festival video or an HTTPS URL without credentials."; } }
+  if (fields.videoEnabled && !fields.videoUrl) errors.videoUrl = "Upload a video or add an HTTPS video URL before enabling video.";
   if (!bool(body?.enabled)) errors.enabled = "Choose whether the festival is enabled.";
   if (!number(body?.priority ?? 0, 0, 1000, true)) errors.priority = "Priority must be a whole number between 0 and 1,000.";
   if (!text(body?.bannerImage ?? "", 100) || (body?.bannerImage && !assetPath.test(body.bannerImage))) errors.bannerImage = "Upload a valid festival banner.";

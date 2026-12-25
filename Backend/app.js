@@ -65,7 +65,7 @@ export function createApp({ client, db, config, schedulerOptions, sendPasswordRe
       res.vary("Origin");
     }
     if (req.method === "OPTIONS") return res.set({ "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization" }).sendStatus(204);
-    const fileUpload = req.is("multipart/form-data") && ((req.method === "POST" && (/^\/(admin|technical)\/(?:offer-images|letters\/(?:certifications|marks\/(?:signature|stamp)))$/.test(req.path) || ["/technical/festival-assets", "/technical/festival-audio-assets"].includes(req.path))) || (["POST", "PATCH"].includes(req.method) && /^\/(admin|technical)\/staff(?:\/[a-f\d]{24})?$/i.test(req.path)));
+    const fileUpload = req.is("multipart/form-data") && ((req.method === "POST" && (/^\/(admin|technical)\/(?:offer-images|letters\/(?:certifications|marks\/(?:signature|stamp)))$/.test(req.path) || ["/technical/festival-assets", "/technical/festival-audio-assets", "/technical/festival-video-assets"].includes(req.path))) || (["POST", "PATCH"].includes(req.method) && /^\/(admin|technical)\/staff(?:\/[a-f\d]{24})?$/i.test(req.path)));
     if (["POST", "PUT", "PATCH"].includes(req.method) && !fileUpload && !req.is("application/json")) return res.status(415).json({ message: "Use JSON to submit this request." });
     next();
   });

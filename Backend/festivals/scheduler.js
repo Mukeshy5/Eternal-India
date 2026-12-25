@@ -97,7 +97,7 @@ export function createDecorationScheduler(db, { clock = () => new Date(), interv
         const selectedEffects = festival.selectedEffects.filter((id) => enabled.has(id));
         if (!selectedEffects.length) continue;
         const entry = { id: festival._id.toString(), name: festival.name, selectedEffects, startsAt: active.startsAt, endsAt: active.endsAt, source: active.source };
-        for (const key of ["intensity", "animationSpeed", "particleDensity", "opacity", "backgroundColor", "displayPosition", "greetingEnabled", "greetingMessage", "greetingColor", "musicEnabled", "musicUrl", "musicVolume", "bannerImage"]) entry[key] = festival[key];
+        for (const key of ["intensity", "animationSpeed", "particleDensity", "opacity", "backgroundColor", "displayPosition", "greetingEnabled", "greetingMessage", "greetingColor", "musicEnabled", "musicUrl", "musicVolume", "videoEnabled", "videoUrl", "bannerImage"]) entry[key] = festival[key];
         const year = Number(dayjs(now).tz(settings.timezone).format("YYYY"));
         entry.countdownAt = dayjs.tz(`${year + 1}-01-01 00:00`, settings.timezone).toISOString();
         decorations.push(entry);

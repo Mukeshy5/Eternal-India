@@ -15,10 +15,12 @@ export default function PublicDecorations({ enabled = true }) {
   const [musicError, setMusicError] = useState("");
   const [volume, setVolume] = useState(50);
   const audio = useRef(null);
+  const video = useRef(null);
   const decoration = state.enabled ? state.decorations[0] : null;
   const eligible = enabled && decoration && (decoration.displayPosition !== "homepage" || pathname === "/");
   const hidden = eligible && hiddenFor === decoration.id;
   const showMusic = eligible && !hidden && state.settings.musicEnabled && decoration.musicEnabled && decoration.musicUrl;
+  const showVideo = eligible && !hidden && decoration.videoEnabled && decoration.videoUrl;
   const musicKey = `${decoration?.id}:${decoration?.musicUrl}`;
   useEffect(() => { setVolume(decoration?.musicVolume ?? 50); }, [musicKey, decoration?.musicVolume]);
   useEffect(() => { if (audio.current) audio.current.volume = Math.max(0, Math.min(100, volume)) / 100; }, [volume, showMusic]);
@@ -57,10 +59,15 @@ export default function PublicDecorations({ enabled = true }) {
     return () => { element.pause(); element.removeAttribute("src"); element.load(); };
   }, [showMusic, decoration?.id, decoration?.musicUrl]);
   useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    return () => { element.pause(); element.removeAttribute("src"); element.load(); };
+  }, [showVideo, decoration?.id, decoration?.videoUrl]);
+  useEffect(() => {
     if (!eligible || hidden) return;
-    const stopAudio = () => { if (document.hidden && audio.current) { audio.current.pause(); setPlaying(false); } };
-    document.addEventListener("visibilitychange", stopAudio);
-    return () => document.removeEventListener("visibilitychange", stopAudio);
+    const stopMedia = () => { if (document.hidden) { audio.current?.pause(); video.current?.pause(); setPlaying(false); } };
+    document.addEventListener("visibilitychange", stopMedia);
+    return () => document.removeEventListener("visibilitychange", stopMedia);
   }, [eligible, hidden]);
   if (!eligible || typeof document === "undefined") return null;
   const destination = decoration.displayPosition === "header" ? document.querySelector(".site-header") : decoration.displayPosition === "footer" ? document.querySelector(".site-footer") : document.body;
@@ -76,8 +83,9 @@ export default function PublicDecorations({ enabled = true }) {
   return createPortal(<div className={`public-decoration-host decoration-placement-${decoration.displayPosition}`} data-testid="public-decoration">
     {!hidden && <Suspense fallback={null}><DecorationRenderer decoration={decoration} reducedMotion={state.settings.reducedMotion} mobileOptimization={state.settings.mobileOptimization} greetingEnabled={state.settings.greetingEnabled} /></Suspense>}
     <div className="decoration-visitor-controls">
-      {state.settings.visitorHideButton && <button type="button" onClick={() => { audio.current?.pause(); setPlaying(false); setHiddenFor(hidden ? "" : decoration.id); }}>{hidden ? "Show decoration" : "Hide decoration"}</button>}
+      {state.settings.visitorHideButton && <button type="button" onClick={() => { audio.current?.pause(); video.current?.pause(); setPlaying(false); setHiddenFor(hidden ? "" : decoration.id); }}>{hidden ? "Show decoration" : "Hide decoration"}</button>}
       {showMusic && <><audio ref={audio} src={apiAssetUrl(decoration.musicUrl)} preload="none" loop hidden /><button type="button" onClick={music}>{playing && playingFor === musicKey ? "Pause festival music" : "Play festival music"}</button><label className="decoration-audio-volume">Volume <input aria-label="Festival audio volume" type="range" min="0" max="100" step="1" value={volume} onChange={(event) => setVolume(Number(event.target.value))} /><span>{volume}%</span></label></>}
+      {showVideo && <video className="decoration-video-player" ref={video} src={apiAssetUrl(decoration.videoUrl)} controls playsInline preload="none" aria-label={`${decoration.name} festival video`} />}
       {musicError && <span role="status">{musicError}</span>}
     </div>
   </div>, destination);
