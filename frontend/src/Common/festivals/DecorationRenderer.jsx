@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useState } from "react";
+import { apiAssetUrl } from "../api";
 import { effectComponents } from "./effects/registry";
 import "./effects/effects.css";
 
@@ -18,6 +19,6 @@ export default function DecorationRenderer({ decoration, mobileOptimization = tr
   return <div className={`decoration-layer${preview ? " decoration-preview-layer" : ""}${stopMotion ? " decoration-motion-paused" : ""}${reducedMotion && environment.reduced ? " decoration-reduced-motion" : ""}`} data-testid="decoration-layer" data-decoration={decoration.id || "preview"}>
     <Suspense fallback={null}>{decoration.selectedEffects.map((id) => { const Effect = effectComponents[id]; return Effect ? <Effect key={id} config={decoration} density={density} paused={stopMotion} mobile={mobileOptimization && mobile} /> : null; })}</Suspense>
     {greetingEnabled && decoration.greetingEnabled && decoration.greetingMessage && <div className="decoration-greeting" style={{ color: decoration.greetingColor }}><span aria-hidden="true">✦</span><p>{decoration.greetingMessage}</p><span aria-hidden="true">✦</span></div>}
-    {decoration.bannerImage && <img className="decoration-banner-image" src={decoration.bannerImage} alt={`${decoration.name} celebration banner`} />}
+    {decoration.bannerImage && <img className="decoration-banner-image" src={apiAssetUrl(decoration.bannerImage)} alt={`${decoration.name} celebration banner`} />}
   </div>;
 }

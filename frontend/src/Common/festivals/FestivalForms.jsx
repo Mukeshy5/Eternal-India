@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { animationDefaults, effectsCompatibility, festivalCategories, globalDecorationDefaults } from "../../../../shared/decorationCatalog.js";
-import { api } from "../api";
+import { api, apiAssetUrl } from "../api";
 import { AnimationFields, EffectPicker, FestivalField } from "./FestivalFields";
 import { usePanelNavigationGuard } from "../panel/PanelNavigationContext";
 
@@ -64,9 +64,9 @@ export function FestivalEditor({ data, can, busy, perform, onPreview, onSchedule
       <EffectPicker selected={form.selectedEffects} onChange={(value) => change("selectedEffects", value)} effects={data.effects} />
       <AnimationFields form={form} change={change} />
       <FestivalField label="Optional festival banner" hint="JPG, PNG, WebP or GIF, up to 2 MB. Save after uploading."><input ref={file} name="banner" type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={!can("createFestival") && !can("editFestival")} onChange={upload} /></FestivalField>
-      {form.bannerImage && <div className="festival-banner-selection"><img src={form.bannerImage} alt="Selected festival banner" /><button type="button" className="dashboard-button" onClick={() => change("bannerImage", "")}>Remove banner</button></div>}
+      {form.bannerImage && <div className="festival-banner-selection"><img src={apiAssetUrl(form.bannerImage)} alt="Selected festival banner" /><button type="button" className="dashboard-button" onClick={() => change("bannerImage", "")}>Remove banner</button></div>}
       <FestivalField label="Upload festival audio" hint="MP3, WAV, OGG or M4A, up to 10 MB. The audio is attached when you save the festival."><input ref={audioFile} name="festivalAudio" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a" disabled={!can("createFestival") && !can("editFestival")} onChange={uploadAudio} /></FestivalField>
-      {form.musicUrl && <div className="festival-audio-selection"><audio controls preload="metadata" src={form.musicUrl}>Your browser cannot preview this audio.</audio><button type="button" className="dashboard-button" onClick={() => { change("musicUrl", ""); change("musicEnabled", false); }}>Remove audio</button></div>}
+      {form.musicUrl && <div className="festival-audio-selection"><audio controls preload="metadata" src={apiAssetUrl(form.musicUrl)}>Your browser cannot preview this audio.</audio><button type="button" className="dashboard-button" onClick={() => { change("musicUrl", ""); change("musicEnabled", false); }}>Remove audio</button></div>}
       <div className="admin-tool-actions"><button className="dashboard-button dashboard-button-primary" type="submit" disabled={busy || !!effectsCompatibility(form.selectedEffects)}>Save draft</button>{can("effects") && <button type="button" className="dashboard-button" onClick={() => onPreview(form)}>Preview this draft</button>}</div>
     </fieldset>{!editable && <p className="festival-help">Your account can view this festival but cannot edit it.</p>}</form>
   </div>;

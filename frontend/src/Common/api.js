@@ -15,6 +15,10 @@ export function apiUrl(path) {
   return `${apiOrigin}/api${path}`;
 }
 
+export function apiAssetUrl(path) {
+  return typeof path === "string" && path.startsWith("/api/") ? `${apiOrigin}${path}` : path;
+}
+
 export function socketServerUrl() {
   if (socketOrigin) return new URL(socketOrigin, window.location.href).origin;
   // Vite proxies local sockets; Vercel only proxies HTTP API requests.

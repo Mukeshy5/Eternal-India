@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
-import { api, apiUrl } from "../api";
+import { api, apiAssetUrl, apiUrl } from "../api";
 import "./PublicDecorations.css";
 
 const DecorationRenderer = lazy(() => import("./DecorationRenderer"));
@@ -77,7 +77,7 @@ export default function PublicDecorations({ enabled = true }) {
     {!hidden && <Suspense fallback={null}><DecorationRenderer decoration={decoration} reducedMotion={state.settings.reducedMotion} mobileOptimization={state.settings.mobileOptimization} greetingEnabled={state.settings.greetingEnabled} /></Suspense>}
     <div className="decoration-visitor-controls">
       {state.settings.visitorHideButton && <button type="button" onClick={() => { audio.current?.pause(); setPlaying(false); setHiddenFor(hidden ? "" : decoration.id); }}>{hidden ? "Show decoration" : "Hide decoration"}</button>}
-      {showMusic && <><audio ref={audio} src={decoration.musicUrl} preload="none" loop hidden /><button type="button" onClick={music}>{playing && playingFor === musicKey ? "Pause festival music" : "Play festival music"}</button><label className="decoration-audio-volume">Volume <input aria-label="Festival audio volume" type="range" min="0" max="100" step="1" value={volume} onChange={(event) => setVolume(Number(event.target.value))} /><span>{volume}%</span></label></>}
+      {showMusic && <><audio ref={audio} src={apiAssetUrl(decoration.musicUrl)} preload="none" loop hidden /><button type="button" onClick={music}>{playing && playingFor === musicKey ? "Pause festival music" : "Play festival music"}</button><label className="decoration-audio-volume">Volume <input aria-label="Festival audio volume" type="range" min="0" max="100" step="1" value={volume} onChange={(event) => setVolume(Number(event.target.value))} /><span>{volume}%</span></label></>}
       {musicError && <span role="status">{musicError}</span>}
     </div>
   </div>, destination);
