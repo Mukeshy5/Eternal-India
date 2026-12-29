@@ -195,6 +195,17 @@ function addWatermark(doc, image, opacity) {
   doc.y = y;
 }
 
+function addHeaderImage(doc, image, widthMm, heightMm) {
+  if (!image) return 82;
+  const source = doc.openImage(image);
+  const maxWidth = Math.min(176, Math.max(40, Number(widthMm) || 170)) * 72 / 25.4;
+  const maxHeight = Math.min(120, Math.max(10, Number(heightMm) || 35)) * 72 / 25.4;
+  const scale = Math.min(maxWidth / source.width, maxHeight / source.height);
+  const width = source.width * scale, height = source.height * scale;
+  doc.image(image, left + (contentWidth - width) / 2, 82, { width, height });
+  return 82 + height + 12;
+}
+
 function applyPageBranding(doc, company, logo, includeCompanyHeader, watermark, watermarkOpacity) {
   const range = doc.bufferedPageRange();
   for (let page = range.start; page < range.start + range.count; page++) {
@@ -220,7 +231,7 @@ function applyPageBranding(doc, company, logo, includeCompanyHeader, watermark, 
 export function tourProgramPdf(program) {
   return new Promise((resolve, reject) => {
     const company = program.company || {}, includeCompanyHeader = program.showCompanyHeader ?? true;
-    const doc = new PDFDocument({ size: "A4", margins: { top: 80, bottom, left, right }, bufferPages: true, info: { Title: `${program.programName} - Tour Itinerary`, Author: includeCompanyHeader ? company.name || "Eternal India" : "Tour Program", Subject: program.programId } });
+    const doc = new PDFDocument({ size: "A4", margins: { top: 80, bottom, left, right }, bufferPages: true, info: { Title: `${program.programName} - Tour Itinerary`, Author: includeCompanyHeader ? company.name || "Eternal India" : "Tour Program", Subject: program.programId || "Tour Program" } });
     const font = fileURLToPath(new URL("../staff/fonts/NotoSansDevanagari.ttf", import.meta.url));
     doc.registerFont("Program", font).registerFont("Program-Bold", font);
     const chunks = [];
@@ -228,9 +239,10 @@ export function tourProgramPdf(program) {
     doc.on("error", reject);
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     try {
-      const logo = imageBuffer(company.logoBytes), watermark = imageBuffer(program.watermarkImage);
+      const logo = imageBuffer(company.logoBytes), watermark = imageBuffer(program.watermarkImage), headerImage = imageBuffer(program.pdfHeaderImage);
       const watermarkOpacity = Math.max(5, Math.min(45, Number(program.watermarkOpacity) || 20)) / 100;
-      doc.font("Program-Bold").fontSize(25).fillColor(ink).text(program.programName, left, 82, { width: contentWidth, align: "center" });
+      const titleY = addHeaderImage(doc, headerImage, program.pdfHeaderImageWidthMm, program.pdfHeaderImageHeightMm);
+      doc.font("Program-Bold").fontSize(25).fillColor(ink).text(program.programName, left, titleY, { width: contentWidth, align: "center" });
       doc.moveDown(0.2).font("Program").fontSize(12).fillColor(muted).text(program.tourName, { width: contentWidth, align: "center" });
       doc.moveDown(0.9);
       addHeading(doc, "Tour overview");
@@ -253,15 +265,19 @@ export function tourProgramPdf(program) {
           addRequirementParagraph(doc, dayText, day.requirementsColor || ink);
         }
       }
-      addHeading(doc, "Total package cost");
-      drawTable(doc, ["Persons", "Cost per person", "Transportation"], (program.quotations || []).map((row) => [row.persons, money(row.costPerPersonPaise), row.transportation || "—"]), [90, 175, contentWidth - 265], new Set([0, 1]), "No package cost details recorded.");
-      addHeading(doc, "Hotel To Be Used");
-      drawTable(doc, ["Hotel name", "Category", "Stay", "Destination"], (program.hotels || []).map((row) => [row.name, row.category, row.duration, row.destination]), [170, 100, 85, contentWidth - 355]);
+      if (program.showQuotationTable !== false) {
+        addHeading(doc, "Total package cost");
+        drawTable(doc, ["Persons", "Cost per person", "Transportation"], (program.quotations || []).map((row) => [row.persons, money(row.costPerPersonPaise), row.transportation || "—"]), [90, 175, contentWidth - 265], new Set([0, 1]), "No package cost details recorded.");
+      }
+      if (program.showHotelDetails !== false) {
+        addHeading(doc, "Hotel To Be Used");
+        drawTable(doc, ["Hotel name", "Category", "Stay", "Destination"], (program.hotels || []).map((row) => [row.name, row.category, row.duration, row.destination]), [170, 100, 85, contentWidth - 355]);
+      }
       if (program.additionalNotes) {
         addHeading(doc, "Additional notes and requirements");
         addNotes(doc, program.additionalNotes);
       }
-      addPackageTerms(doc, program.packageTerms);
+      if (program.showPackageTerms !== false) addPackageTerms(doc, program.packageTerms);
       applyPageBranding(doc, company, logo, includeCompanyHeader, watermark, watermarkOpacity);
       doc.end();
     } catch (error) { reject(error); }

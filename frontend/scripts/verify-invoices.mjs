@@ -17,13 +17,14 @@ const backend = createApp({ client, db, config, schedulerOptions: { intervalMs: 
 const server = backend.app.listen(0, "127.0.0.1"); await once(server, "listening"); const origin = `http://127.0.0.1:${server.address().port}`;
 const io = backend.enquirySystem.realtime.attach(server), vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
 const win = new Window({ url: `${origin}/admin/invoices` }), previous = new Map(), nativeFetch = globalThis.fetch;
-const createURL = URL.createObjectURL, revokeURL = URL.revokeObjectURL; let cookie = "", confirms = 0, invoiceEvents = 0; const downloads = [];
+const createURL = URL.createObjectURL, revokeURL = URL.revokeObjectURL; let cookie = "", confirms = 0, invoiceEvents = 0; const downloads = [], wordExports = [];
 let deleteGate, registerGate;
 for (const [key, value] of Object.entries({ window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) { previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key)); Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); }
 win.confirm = () => { confirms++; return true; }; win.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
 win.addEventListener("invoices-changed", () => invoiceEvents++);
-URL.createObjectURL = () => "blob:invoice-ui-test"; URL.revokeObjectURL = () => {};
+URL.createObjectURL = (blob) => { if (blob.type.startsWith("application/msword")) wordExports.push(blob); return "blob:invoice-ui-test"; }; URL.revokeObjectURL = () => {};
 globalThis.fetch = async (url, options = {}) => {
+  if (typeof url === "string" && url.startsWith(`${origin}/`)) return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "Content-Type": "image/png" } });
   if (typeof url !== "string" || !url.startsWith("/api/")) return nativeFetch(url, options);
   if (options.method === "DELETE" && url.startsWith("/api/technical/invoices/")) await deleteGate;
   if (url.startsWith("/api/technical/invoices?")) await registerGate;
@@ -97,6 +98,12 @@ try {
   assert.equal(saved.invoiceNumber, "EI/UI/015");
   await click("Download PDF", container.querySelector(".invoice-detail")); await waitFor(() => downloads.length === 1 && !container.querySelector(".invoice-detail button").disabled, "PDF download"); assert.equal(downloads[0], "Invoice-EI-UI-015.pdf");
   await click("Download Word", container.querySelector(".invoice-detail")); await waitFor(() => downloads.length === 2 && !container.querySelector(".invoice-detail button").disabled, "Word download"); assert.equal(downloads[1], "Invoice-EI-UI-015.doc");
+  const wordMarkup = await wordExports[0].text();
+  assert.match(wordMarkup, /class="invoice-document"/);
+  assert.match(wordMarkup, /class="invoice-payment"/);
+  assert.match(wordMarkup, /@media print/);
+  const invoiceImages = wordMarkup.match(/<img[^>]*>/g) || [];
+  assert.ok(invoiceImages.length && invoiceImages.every((image) => image.includes('src="data:image/')), invoiceImages.join("\n"));
   const invoiceShareLink = container.querySelector(".invoice-detail .invoice-row-actions a");
   assert.ok(invoiceShareLink.href.startsWith("https://wa.me/?text="));
   assert.match(new URL(invoiceShareLink.href).searchParams.get("text"), /Invoice: EI\/UI\/015/);

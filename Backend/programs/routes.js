@@ -24,14 +24,15 @@ const binaryBuffer = (value) => {
   if (value?.buffer) return Buffer.from(value.buffer).subarray(0, value.position || value.buffer.length);
   return null;
 };
-const publicRecord = (record, includeWatermarkImage = false) => {
+const publicRecord = (record, includeImages = false) => {
   if (!record) return record;
-  const { company, requestHash: _hash, watermarkImage, ...rest } = record;
+  const { company, requestHash: _hash, watermarkImage, pdfHeaderImage, ...rest } = record;
   const { logoBytes: _logo, ...publicCompany } = company || {};
-  const image = includeWatermarkImage ? binaryBuffer(watermarkImage) : null;
-  return { ...rest, ...(includeWatermarkImage ? { watermarkImage: image ? `data:image/png;base64,${image.toString("base64")}` : "" } : {}), company: publicCompany };
+  const watermark = includeImages ? binaryBuffer(watermarkImage) : null;
+  const headerImage = includeImages ? binaryBuffer(pdfHeaderImage) : null;
+  return { ...rest, ...(includeImages ? { watermarkImage: watermark ? `data:image/png;base64,${watermark.toString("base64")}` : "", pdfHeaderImage: headerImage ? `data:image/png;base64,${headerImage.toString("base64")}` : "" } : {}), company: publicCompany };
 };
-const projection = { ...excluded, watermarkImage: 0 };
+const projection = { ...excluded, watermarkImage: 0, pdfHeaderImage: 0 };
 const detailProjection = { ...excluded };
 const searchPattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const cleanText = (value, max) => typeof value === "string" ? value.trim().replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").slice(0, max) : "";
@@ -55,17 +56,17 @@ const actorFor = (req) => req.staffAccount
   ? { type: "staff", id: req.staffAccount._id.toString(), staffId: req.employee._id.toString(), name: req.employee.name, employeeId: req.employee.employeeId }
   : { type: req.originalUrl.startsWith("/api/technical/") ? "technical" : "admin", id: req.admin._id.toString(), name: req.admin.name || req.admin.email, email: req.admin.email };
 
-async function normalizeWatermark(dataUrl) {
+async function normalizeProgramImage(dataUrl, label) {
   if (!dataUrl) return null;
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
-  if (!match) throw new Error("Use a PNG, JPEG or WebP watermark image.");
+  if (!match) throw new Error(`Use a PNG, JPEG or WebP ${label} image.`);
   const bytes = Buffer.from(match[2], "base64");
-  if (bytes.length > watermarkLimit) throw new Error("The watermark image must be 1.5 MB or smaller.");
+  if (bytes.length > watermarkLimit) throw new Error(`The ${label} image must be 1.5 MB or smaller.`);
   let metadata;
   try { metadata = await sharp(bytes, { limitInputPixels: 16_000_000 }).metadata(); }
-  catch { throw new Error("The watermark image is invalid or could not be processed."); }
+  catch { throw new Error(`The ${label} image is invalid or could not be processed.`); }
   if (!["png", "jpeg", "webp"].includes(metadata.format) || metadata.format !== match[1] || !metadata.width || !metadata.height) {
-    throw new Error("The watermark image content does not match its file type.");
+    throw new Error(`The ${label} image content does not match its file type.`);
   }
   let image;
   try {
@@ -74,8 +75,8 @@ async function normalizeWatermark(dataUrl) {
       .resize(1200, 1200, { fit: "inside", withoutEnlargement: true })
       .png({ palette: true, quality: 80, effort: 8 })
       .toBuffer();
-  } catch { throw new Error("The watermark image could not be optimized."); }
-  if (image.length > watermarkLimit) throw new Error("The optimized watermark image is too large. Choose a simpler image.");
+  } catch { throw new Error(`The ${label} image could not be optimized.`); }
+  if (image.length > watermarkLimit) throw new Error(`The optimized ${label} image is too large. Choose a simpler image.`);
   return image;
 }
 
@@ -238,7 +239,7 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     const { fields: validatedFields, errors } = validateProgram(req.body);
     if (Object.keys(errors).length) return res.status(400).json({ message: "Please check the highlighted tour program details.", errors });
     let fields;
-    try { fields = { ...validatedFields, watermarkImage: await normalizeWatermark(validatedFields.watermarkImage) }; }
+    try { fields = { ...validatedFields, watermarkImage: await normalizeProgramImage(validatedFields.watermarkImage, "watermark"), pdfHeaderImage: await normalizeProgramImage(validatedFields.pdfHeaderImage, "PDF header") }; }
     catch (error) { return res.status(400).json({ message: error.message || "The watermark image could not be processed." }); }
     const now = new Date(), actor = actorFor(req), year = now.getFullYear();
     const counter = await db.collection("tour_program_counters").findOneAndUpdate({ _id: String(year) }, { $inc: { sequence: 1 } }, { upsert: true, returnDocument: "after" });
@@ -274,7 +275,7 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     const { fields: validatedFields, errors } = validateProgram(req.body);
     if (Object.keys(errors).length) return res.status(400).json({ message: "Please check the highlighted tour program details.", errors });
     let fields;
-    try { fields = { ...validatedFields, watermarkImage: await normalizeWatermark(validatedFields.watermarkImage) }; }
+    try { fields = { ...validatedFields, watermarkImage: await normalizeProgramImage(validatedFields.watermarkImage, "watermark"), pdfHeaderImage: await normalizeProgramImage(validatedFields.pdfHeaderImage, "PDF header") }; }
     catch (error) { return res.status(400).json({ message: error.message || "The watermark image could not be processed." }); }
     const now = new Date(), actor = actorFor(req), version = current.version + 1;
     const updated = await programs.findOneAndUpdate(

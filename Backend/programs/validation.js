@@ -1,4 +1,5 @@
 import { moneyToPaise } from "../../shared/voucherBilling.js";
+import { programPdfDefaults } from "../../shared/programs.js";
 
 const clean = (value, max) => typeof value === "string" ? value.trim().replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").slice(0, max) : "";
 const validStartDate = (value) => {
@@ -16,7 +17,7 @@ const strings = (value, maxItems, maxLength) => Array.isArray(value)
   : [];
 const textColor = (value) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : "#173b35";
 const dateValid = (value) => !value || typeof value === "string" && validStartDate(value);
-const watermarkDataUrl = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const imageDataUrl = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const itineraryIdValid = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
 
 export function validateProgram(body) {
@@ -34,12 +35,26 @@ export function validateProgram(body) {
   if (travellers === null) errors.travellers = "Enter a traveller count from 1 to 100,000.";
   const showCompanyHeader = input.showCompanyHeader === undefined ? true : input.showCompanyHeader;
   if (typeof showCompanyHeader !== "boolean") errors.showCompanyHeader = "Choose whether to include company details in the PDF.";
+  const showQuotationTable = input.showQuotationTable === undefined ? programPdfDefaults.showQuotationTable : input.showQuotationTable;
+  const showHotelDetails = input.showHotelDetails === undefined ? programPdfDefaults.showHotelDetails : input.showHotelDetails;
+  const showPackageTerms = input.showPackageTerms === undefined ? programPdfDefaults.showPackageTerms : input.showPackageTerms;
+  for (const [key, value] of [["showQuotationTable", showQuotationTable], ["showHotelDetails", showHotelDetails], ["showPackageTerms", showPackageTerms]]) {
+    if (typeof value !== "boolean") errors[key] = "Choose whether to include this optional section in the PDF.";
+  }
   const watermarkOpacity = input.watermarkOpacity === undefined ? 20 : asInteger(input.watermarkOpacity, 5, 45);
   if (watermarkOpacity === null) errors.watermarkOpacity = "Set watermark darkness between 5% and 45%.";
   const watermarkImage = input.watermarkImage === undefined ? "" : input.watermarkImage;
   if (typeof watermarkImage !== "string") errors.watermarkImage = "Choose a valid watermark image.";
   else if (watermarkImage.length > 2_100_000) errors.watermarkImage = "The watermark image is too large.";
-  else if (watermarkImage && !watermarkDataUrl.test(watermarkImage)) errors.watermarkImage = "Use a PNG, JPEG or WebP watermark image.";
+  else if (watermarkImage && !imageDataUrl.test(watermarkImage)) errors.watermarkImage = "Use a PNG, JPEG or WebP watermark image.";
+  const pdfHeaderImage = input.pdfHeaderImage === undefined ? "" : input.pdfHeaderImage;
+  if (typeof pdfHeaderImage !== "string") errors.pdfHeaderImage = "Choose a valid PDF header image.";
+  else if (pdfHeaderImage.length > 2_100_000) errors.pdfHeaderImage = "The PDF header image is too large.";
+  else if (pdfHeaderImage && !imageDataUrl.test(pdfHeaderImage)) errors.pdfHeaderImage = "Use a PNG, JPEG or WebP image for the PDF header.";
+  const pdfHeaderImageWidthMm = input.pdfHeaderImageWidthMm === undefined ? programPdfDefaults.pdfHeaderImageWidthMm : asInteger(input.pdfHeaderImageWidthMm, 40, 176);
+  if (pdfHeaderImageWidthMm === null) errors.pdfHeaderImageWidthMm = "Set the PDF header image width between 40 mm and 176 mm.";
+  const pdfHeaderImageHeightMm = input.pdfHeaderImageHeightMm === undefined ? programPdfDefaults.pdfHeaderImageHeightMm : asInteger(input.pdfHeaderImageHeightMm, 10, 120);
+  if (pdfHeaderImageHeightMm === null) errors.pdfHeaderImageHeightMm = "Set the PDF header image height between 10 mm and 120 mm.";
   const destinations = strings(input.destinations, 30, 100);
   if (input.destinations !== undefined && !Array.isArray(input.destinations)) errors.destinations = "Enter destinations as a list.";
   if (status === "saved" && !destinations.length) errors.destinations = "Add at least one destination before saving the tour program.";
@@ -102,7 +117,7 @@ export function validateProgram(body) {
   const additionalNotes = clean(input.additionalNotes, 12000);
   if (input.additionalNotes !== undefined && typeof input.additionalNotes !== "string") errors.additionalNotes = "Enter additional notes as text.";
   return {
-    fields: { programName, tourName, startDate: input.startDate || "", duration: { days: days ?? 1, nights: nights ?? 0 }, destinations, travellers: travellers ?? 1, days: itineraryDays, quotations, hotels, additionalNotes, showCompanyHeader: typeof showCompanyHeader === "boolean" ? showCompanyHeader : true, watermarkImage: typeof watermarkImage === "string" ? watermarkImage : "", watermarkOpacity: watermarkOpacity ?? 20, status },
+    fields: { programName, tourName, startDate: input.startDate || "", duration: { days: days ?? 1, nights: nights ?? 0 }, destinations, travellers: travellers ?? 1, days: itineraryDays, quotations, hotels, additionalNotes, showCompanyHeader: typeof showCompanyHeader === "boolean" ? showCompanyHeader : true, showQuotationTable: typeof showQuotationTable === "boolean" ? showQuotationTable : true, showHotelDetails: typeof showHotelDetails === "boolean" ? showHotelDetails : true, showPackageTerms: typeof showPackageTerms === "boolean" ? showPackageTerms : true, watermarkImage: typeof watermarkImage === "string" ? watermarkImage : "", watermarkOpacity: watermarkOpacity ?? 20, pdfHeaderImage: typeof pdfHeaderImage === "string" ? pdfHeaderImage : "", pdfHeaderImageWidthMm: pdfHeaderImageWidthMm ?? programPdfDefaults.pdfHeaderImageWidthMm, pdfHeaderImageHeightMm: pdfHeaderImageHeightMm ?? programPdfDefaults.pdfHeaderImageHeightMm, status },
     errors,
   };
 }

@@ -8,3 +8,10 @@ export const programPermissions = {
 
 export const programPermissionKeys = Object.freeze(Object.keys(programPermissions));
 export const fullProgramPermissions = programPermissionKeys;
+export const programPdfDefaults = Object.freeze({
+  showQuotationTable: true,
+  showHotelDetails: true,
+  showPackageTerms: true,
+  pdfHeaderImageWidthMm: 170,
+  pdfHeaderImageHeightMm: 35,
+});

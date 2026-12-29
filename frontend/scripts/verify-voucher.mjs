@@ -13,6 +13,8 @@ export async function verifyVoucher(server) {
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
   const originalFetch = globalThis.fetch;
+  const originalCreateURL = URL.createObjectURL, wordExports = [];
+  URL.createObjectURL = (blob) => { if (blob.type.startsWith("application/msword")) wordExports.push(blob); return "blob:voucher-ui-test"; };
   const hotel = { _id: "000000000000000000000012", name: "Heritage Stay", address: "12 Heritage Road, Jaipur", amount: 5000.25 };
   const gst = { _id: "000000000000000000000013", gstNumber: "07ABCDE1234F1Z5", version: 1 };
   const office = { _id: "000000000000000000000017", name: "Delhi office", address: "12 Office Road, New Delhi 110001", phone: "+91 11 41715155", version: 1 };
@@ -33,6 +35,9 @@ export async function verifyVoucher(server) {
   testWindow.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
   globalThis.fetch = async (url, options = {}) => {
     calls.push({ url, options });
+    if (typeof url === "string" && (url.startsWith("http://localhost/") || url.startsWith("data:image/"))) {
+      return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "Content-Type": "image/png" } });
+    }
     const body = options.body ? JSON.parse(options.body) : {};
     if (url === "/api/admin/vouchers/options") {
       const response = Response.json({ hotels: [hotel], gstRates, officeAddresses: [office], contacts, defaultCompanyContactIds, usedHotels: [], usedGst: [], usedOffices: [] });
@@ -167,12 +172,20 @@ export async function verifyVoucher(server) {
     assert.ok(document.textContent.includes("Authorized Signatory"));
     assert.equal(container.querySelectorAll(".billing-table tbody tr").length, 1);
     await act(async () => button("Download Word").click());
+    await waitFor(() => downloads.includes("journey-voucher-10001.doc"));
     assert.ok(downloads.includes("journey-voucher-10001.doc"), "saved vouchers can be downloaded as a Word document");
+    const wordMarkup = await wordExports[0].text();
+    assert.match(wordMarkup, /class="billing-document"/);
+    assert.match(wordMarkup, /class="billing-document-hotel"/);
+    assert.match(wordMarkup, /@media print/);
+    const voucherImages = wordMarkup.match(/<img[^>]*>/g) || [];
+    assert.ok(voucherImages.length && voucherImages.every((image) => image.includes('src="data:image/')), voucherImages.join("\n"));
     const voucherShareLink = container.querySelector(".billing-detail .billing-row-actions a");
     assert.ok(voucherShareLink.href.startsWith("https://wa.me/?text="));
     assert.match(new URL(voucherShareLink.href).searchParams.get("text"), /Voucher #10001/);
     assert.match(new URL(voucherShareLink.href).searchParams.get("text"), /attach the downloaded voucher document/);
-    assert.match(await wordDocumentBlob("Voucher <10001>", [{ heading: "Guest", rows: [["Name", "<Guest>"]] }]).text(), /Voucher &lt;10001&gt;[\s\S]*Name[\s\S]*&lt;Guest&gt;/, "Word export safely escapes guest-supplied text");
+    const sampleWordMarkup = await (await wordDocumentBlob("Voucher <10001>", "<article><p>&lt;Guest&gt;</p></article>", ".billing-document{color:#25364b}", "billing-workspace")).text();
+    assert.match(sampleWordMarkup, /Voucher &lt;10001&gt;[\s\S]*billing-document{color:#25364b}[\s\S]*&lt;Guest&gt;/, "Word export preserves the supplied document markup and styles");
     defaultCompanyContactIds = ["permanent", contacts[2]._id];
     await act(async () => button("Edit").click());
     await waitFor(() => container.querySelector('[aria-label="Edit journey voucher"]'));
@@ -185,11 +198,23 @@ export async function verifyVoucher(server) {
     await waitFor(() => container.querySelector(".billing-document")?.textContent.includes("Edited Guest"));
     assert.equal(updates, 1); assert.equal(creates, 1); assert.equal(vouchers[0].invoiceNumber, "10001");
     await act(async () => button("Download PDF").click()); assert.ok(downloads.includes("journey-voucher-10001.pdf"));
+    const pdfCountBeforeEdit = calls.filter((call) => call.url.endsWith("/pdf")).length;
+    const historyEditPdf = [...container.querySelector(".billing-table tbody tr .billing-row-actions").querySelectorAll("button")].find((item) => item.textContent === "Edit PDF");
+    assert.ok(historyEditPdf, "voucher history exposes Edit PDF");
+    await act(async () => historyEditPdf.click());
+    await waitFor(() => container.querySelector('[aria-label="Edit journey voucher"]'));
+    await act(async () => input("guestName", "PDF Edited Guest"));
+    await waitFor(() => !button("Save voucher changes").disabled && !container.querySelector(".billing-editor fieldset").disabled);
+    container.querySelector('[name="basePrice"]').step = "any";
+    await act(async () => container.querySelector(".billing-editor").dispatchEvent(new testWindow.Event("submit", { bubbles: true, cancelable: true })));
+    await waitFor(() => container.querySelector(".billing-document")?.textContent.includes("PDF Edited Guest") && downloads.filter((name) => name === "journey-voucher-10001.pdf").length === 2);
+    assert.equal(calls.filter((call) => call.url.endsWith("/pdf")).length, pdfCountBeforeEdit + 1, "Edit PDF downloads a newly generated PDF after saving changes");
+    assert.equal(updates, 2);
     const downloadsBeforePrint = downloads.length;
     await act(async () => button("Print").click());
     await waitFor(() => prints === 1);
     assert.equal(prints, 1, "Print opens the native print dialog without downloading the PDF");
-    assert.equal(calls.filter(({ url }) => url.endsWith("/pdf")).length, 1, "Print does not request or download a PDF");
+    assert.equal(calls.filter(({ url }) => url.endsWith("/pdf")).length, pdfCountBeforeEdit + 1, "Print does not request or download a PDF");
     assert.equal(downloads.length, downloadsBeforePrint, "Print does not trigger another file download");
     for (const label of ["Export Excel", "Export PDF"]) await act(async () => button(label).click());
     assert.ok(downloads.includes("journey-voucher-history.xlsx")); assert.ok(downloads.includes("journey-voucher-history.pdf"));
@@ -206,7 +231,7 @@ export async function verifyVoucher(server) {
     assert.equal(container.querySelector('[role="alert"]'), null);
     console.log("PASS billing form, backend invoice reservation, live pricing, CRUD, search, synchronization, PDF preview/printing, downloads and exports");
   } finally {
-    await act(async () => root.unmount()); testWindow.close(); globalThis.fetch = originalFetch;
+    await act(async () => root.unmount()); testWindow.close(); globalThis.fetch = originalFetch; URL.createObjectURL = originalCreateURL;
     for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }
   }
 }
