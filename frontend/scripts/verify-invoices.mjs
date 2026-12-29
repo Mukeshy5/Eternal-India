@@ -96,10 +96,16 @@ try {
   let saved = await db.collection("billing_invoices").findOne(); assert.equal(saved.totalAmount, 17700); assert.equal(saved.baseAmount, 15000); assert.equal(saved.gstPercent, 18); assert.equal(saved.gstPaise, 270000); assert.equal(saved.totalPerson, 4); assert.equal(saved.companyAddress, "Invoice UI Office, New Delhi"); assert.deepEqual(saved.companyContactIds, selectedContactIds); assert.deepEqual(saved.companyPhones.slice(1), selectedContactIds.slice(1).map((id) => companyContacts.find((contact) => contact._id === id).phone)); assert.equal(saved.companyPhone, saved.companyPhones.join(" / ")); assert.equal(saved.companyBankDetails.accountName, "JOY VACATION PRIVATE LIMITED"); assert.equal(saved.companyBankDetails.bankName, "HDFC"); assert.equal(saved.companyBankDetails.branch, "Invoice Bank Branch, Dwarka"); assert.equal(saved.companyBankDetails.accountNumber, "50200070451334"); assert.equal(saved.companyBankDetails.ifsc, "HDFC0003756"); assert.equal(saved.companyBankDetails.gstin, "07ABCDE1234F1Z5"); assert.equal(saved.paymentQrAsset, "Joyvacation QR"); assert.equal(saved.gstId, gst._id); assert.equal(saved.agentName, "Invoice UI Agent"); assert.equal(saved.recipientDetails, "Accounts\nNew Delhi"); assert.equal(saved.logoKey, "joy_vacation");
   assert.equal(saved.invoiceNumber, "EI/UI/015");
   await click("Download PDF", container.querySelector(".invoice-detail")); await waitFor(() => downloads.length === 1 && !container.querySelector(".invoice-detail button").disabled, "PDF download"); assert.equal(downloads[0], "Invoice-EI-UI-015.pdf");
+  await click("Download Word", container.querySelector(".invoice-detail")); await waitFor(() => downloads.length === 2 && !container.querySelector(".invoice-detail button").disabled, "Word download"); assert.equal(downloads[1], "Invoice-EI-UI-015.doc");
+  const invoiceShareLink = container.querySelector(".invoice-detail .invoice-row-actions a");
+  assert.ok(invoiceShareLink.href.startsWith("https://wa.me/?text="));
+  assert.match(new URL(invoiceShareLink.href).searchParams.get("text"), /Invoice: EI\/UI\/015/);
+  assert.match(new URL(invoiceShareLink.href).searchParams.get("text"), /₹17,700\.00/);
+  assert.match(new URL(invoiceShareLink.href).searchParams.get("text"), /attach the downloaded invoice document/);
   let printCalls = 0; win.print = () => { printCalls++; };
   await click("Print", container.querySelector(".invoice-detail")); await waitFor(() => printCalls === 1, "direct HTML print");
   assert.equal(printCalls, 1, "Print opens the browser print dialog without downloading the PDF");
-  assert.equal(downloads.length, 1, "Print does not trigger a PDF download");
+  assert.equal(downloads.length, 2, "Print does not trigger a PDF download");
   await click("PDF preview"); await waitFor(() => win.document.querySelector('[role="dialog"] iframe'), "shared PDF print preview");
   await act(async () => win.document.querySelector('[role="dialog"] iframe').dispatchEvent(new win.Event("load")));
   assert.ok([...win.document.querySelectorAll('[role="dialog"] button')].some((button) => button.textContent === "Print invoice" && !button.disabled)); await click("Close preview", win.document);

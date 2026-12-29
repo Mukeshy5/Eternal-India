@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, deleteBusinessRecord } from "../api";
 import { voucherFile, downloadVoucherFile } from "../voucherClient";
 import VoucherPdfPreview from "../VoucherPdfPreview";
-import { invoiceMoney, invoiceDateLabel, invoicePdfFilename } from "../../../../shared/invoices.js";
+import { invoiceMoney, invoiceDateLabel, invoicePdfFilename, invoiceWordFilename, invoiceBrandName, invoiceBankForBrand, invoiceBankLabelsForBrand, invoiceNotesForBrand, invoiceWebsite } from "../../../../shared/invoices.js";
 import InvoiceForm from "./InvoiceForm";
 import InvoiceTemplate from "./InvoiceTemplate";
 import "../JourneyBilling.css";
 import "./Invoices.css";
+import { wordDocumentBlob, whatsappShareUrl } from "../billingDocumentExport";
 
 const defaults = {
   search: "",
@@ -227,6 +228,31 @@ export default function InvoiceDashboard({
       else setPreview({ key: crypto.randomUUID(), blob, invoiceNumber: invoice.invoiceNumber });
     });
   }
+  function word(invoice) {
+    const bank = invoice.logoKey === "joy_vacation"
+      ? { ...invoiceBankForBrand(invoice.logoKey), ...(invoice.companyBankDetails?.branch ? { branch: invoice.companyBankDetails.branch } : {}), ...(invoice.companyBankDetails?.gstin ? { gstin: invoice.companyBankDetails.gstin } : {}) }
+      : invoice.companyBankDetails || invoiceBankForBrand(invoice.logoKey);
+    const notes = invoiceNotesForBrand(invoice.notes, invoice.logoKey).split("\n").filter(Boolean);
+    const rows = [
+      ["Invoice number", invoice.invoiceNumber], ["Invoice date", invoiceDateLabel(invoice.invoiceDate)], ["Invoice type", invoice.invoiceType === "tax_invoice" ? "Tax invoice" : "Invoice"],
+      ["Client", invoice.clientName], ["Agent", invoice.agentName || "—"], ["Recipient details", invoice.recipientDetails || "—"], ["Persons", invoice.totalPerson],
+      ["Description", invoice.description], ["Base amount", invoiceMoney(invoice.baseAmount ?? invoice.totalAmount)],
+      ...(invoice.gstPercent !== undefined && invoice.gstPercent !== null ? [[`GST @ ${invoice.gstPercent}%`, invoiceMoney((invoice.gstPaise ?? 0) / 100)]] : []),
+      ["Total amount", invoiceMoney(invoice.totalAmount)],
+    ];
+    const companyRows = [["Company", invoiceBrandName(invoice.logoKey)], ["Address", invoice.companyAddress || "—"], ["Phone", invoice.companyPhones?.filter(Boolean).join(" / ") || invoice.companyPhone || ""], ["Website", invoiceWebsite(invoice.logoKey)]];
+    const bankRows = Object.entries(invoiceBankLabelsForBrand(invoice.logoKey, bank)).map(([key, label]) => [label, bank[key] || "—"]);
+    const blob = wordDocumentBlob(`${invoice.invoiceType === "tax_invoice" ? "Tax Invoice" : "Invoice"} ${invoice.invoiceNumber}`, [
+      { heading: "Invoice details", rows },
+      { heading: "Company details", rows: companyRows },
+      { heading: "Payment / bank details", rows: bankRows },
+      ...(notes.length ? [{ heading: "Notes", items: notes }] : []),
+    ]);
+    downloadVoucherFile(blob, invoiceWordFilename(invoice.invoiceNumber));
+  }
+  function invoiceWhatsAppMessage(invoice) {
+    return `Hello ${invoice.clientName}, here are your ${invoice.invoiceType === "tax_invoice" ? "tax invoice" : "invoice"} details:\nInvoice: ${invoice.invoiceNumber}\nDate: ${invoiceDateLabel(invoice.invoiceDate)}\nAmount: ${invoiceMoney(invoice.totalAmount)}\n\nPlease attach the downloaded invoice document in WhatsApp if you would like to send the full document.`;
+  }
   function printInvoice(invoice) {
     void perform(async (signal) => {
       const result = await api(`${path}/${invoice._id}`, { signal });
@@ -267,6 +293,12 @@ export default function InvoiceDashboard({
         >
           Download PDF
         </button>
+        <button type="button" disabled={busy} onClick={() => word(invoice)}>
+          Download Word
+        </button>
+        <a href={whatsappShareUrl(invoiceWhatsAppMessage(invoice))} target="_blank" rel="noopener noreferrer" aria-label={`Share invoice ${invoice.invoiceNumber} on WhatsApp`} aria-disabled={busy} tabIndex={busy ? -1 : undefined} onClick={(event) => { if (busy) event.preventDefault(); }}>
+          WhatsApp
+        </a>
         <button
           type="button"
           disabled={busy}

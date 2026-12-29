@@ -50,6 +50,9 @@
 .billing-actions,.billing-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .billing-row-actions { min-width: 170px; }
 .billing-row-actions button { min-height: 33px; padding: 6px 9px; font-size: 11px; }
+.billing-row-actions a { display: inline-flex; min-height: 33px; align-items: center; padding: 6px 9px; border: 1px solid #d2deeb; border-radius: 8px; color: #365575; background: #fff; font: 600 11px/1.4 Arial,sans-serif; text-decoration: none; }
+.billing-row-actions a:hover { background: #edf4fd; }
+.billing-row-actions a[aria-disabled=true] { opacity: .5; pointer-events: none; }
 .billing-workspace .billing-danger { color: #ae4351; }
 .billing-detail > .billing-row-actions { padding: 18px 28px; }
 .billing-detail .billing-document { margin: 0 auto 28px; }
@@ -111,4 +114,5 @@
   .billing-table .billing-amount { white-space: normal; }
   .billing-row-actions { min-width: 0; }
   .billing-row-actions button { flex: 1 1 100px; }
+  .billing-row-actions a { flex: 1 1 100px; justify-content: center; }
 }

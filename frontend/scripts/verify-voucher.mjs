@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { Window } from "happy-dom";
 import { readFileSync } from "node:fs";
 import { calculateVoucherPrice } from "../../shared/voucherBilling.js";
+import { wordDocumentBlob } from "../src/Common/billingDocumentExport.js";
 
 export async function verifyVoucher(server) {
   const testWindow = new Window({ url: "http://localhost/admin/vouchers" });
@@ -165,6 +166,13 @@ export async function verifyVoucher(server) {
     assert.ok(document.querySelector(".billing-document-watermark[aria-hidden='true']"));
     assert.ok(document.textContent.includes("Authorized Signatory"));
     assert.equal(container.querySelectorAll(".billing-table tbody tr").length, 1);
+    await act(async () => button("Download Word").click());
+    assert.ok(downloads.includes("journey-voucher-10001.doc"), "saved vouchers can be downloaded as a Word document");
+    const voucherShareLink = container.querySelector(".billing-detail .billing-row-actions a");
+    assert.ok(voucherShareLink.href.startsWith("https://wa.me/?text="));
+    assert.match(new URL(voucherShareLink.href).searchParams.get("text"), /Voucher #10001/);
+    assert.match(new URL(voucherShareLink.href).searchParams.get("text"), /attach the downloaded voucher document/);
+    assert.match(await wordDocumentBlob("Voucher <10001>", [{ heading: "Guest", rows: [["Name", "<Guest>"]] }]).text(), /Voucher &lt;10001&gt;[\s\S]*Name[\s\S]*&lt;Guest&gt;/, "Word export safely escapes guest-supplied text");
     defaultCompanyContactIds = ["permanent", contacts[2]._id];
     await act(async () => button("Edit").click());
     await waitFor(() => container.querySelector('[aria-label="Edit journey voucher"]'));

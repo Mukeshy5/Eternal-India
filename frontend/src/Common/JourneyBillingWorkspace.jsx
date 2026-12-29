@@ -6,6 +6,7 @@ import BillingDocument from "./BillingDocument";
 import { date, money, voucherFile, downloadVoucherFile, vouchersChanged } from "./voucherClient";
 import "./JourneyBilling.css";
 import { mealPlans, mealPlanLabel, voucherOffice } from "../../../shared/voucherBilling.js";
+import { wordDocumentBlob, whatsappShareUrl } from "./billingDocumentExport";
 
 const emptyFilters = { search: "", invoiceNumber: "", guestName: "", hotelId: "", gstId: "", officeAddressId: "", mealPlan: "", from: "", to: "", status: "" };
 export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCreate = false, onUnauthorized }) {
@@ -84,9 +85,26 @@ export default function JourneyBillingWorkspace({ apiBase = "/admin", initialCre
     });
   }
   function file(voucher) { return run(async (signal) => { const blob = await voucherFile(`${apiBase}/vouchers/${voucher._id}/pdf`, signal); if (!signal.aborted) downloadVoucherFile(blob, `journey-voucher-${voucher.invoiceNumber}.pdf`); }); }
+  function word(voucher) {
+    const office = voucherOffice(voucher);
+    const phone = voucher.companyPhones?.filter(Boolean).join(" / ") || voucher.companyPhone || "";
+    const notes = typeof voucher.notes === "string" ? voucher.notes.split("\n").map((note) => note.trim()).filter(Boolean) : [];
+    const blob = wordDocumentBlob(`Journey Voucher #${voucher.invoiceNumber}`, [
+      { heading: "Company details", rows: [["Office", office.name], ["Address", office.address], ["Phone", phone], ["GST number", voucher.gst.gstNumber]] },
+      { heading: "Voucher details", rows: [["Invoice number", `#${voucher.invoiceNumber}`], ["Voucher date", date(voucher.voucherDate)], ["Booking status", voucher.status], ["Hotel", voucher.hotel.name], ["Hotel address", voucher.hotel.address], ["Guest name", voucher.guestName], ["Check-in", date(voucher.checkInDate)], ["Check-out", date(voucher.checkOutDate)], ["Meal plan", mealPlanLabel(voucher.mealPlan)], ["Arrival", `${date(voucher.arrivalDate)} · ${voucher.arrivalPlace}`], ["Departure", `${date(voucher.departureDate)} · ${voucher.departurePlace}`], ["Your requirement", voucher.requirement]] },
+      ...(notes.length ? [{ heading: "Notes", items: notes }] : []),
+    ]);
+    downloadVoucherFile(blob, `journey-voucher-${voucher.invoiceNumber}.doc`);
+  }
+  function voucherWhatsAppMessage(voucher) {
+    return `Hello ${voucher.guestName}, here are your journey voucher details:\nVoucher #${voucher.invoiceNumber}\nHotel: ${voucher.hotel.name}\nCheck-in: ${date(voucher.checkInDate)}\nCheck-out: ${date(voucher.checkOutDate)}\nMeal plan: ${mealPlanLabel(voucher.mealPlan)}\n\nPlease attach the downloaded voucher document in WhatsApp if you would like to send the full document.`;
+  }
   function printVoucher(voucher) { return run(async (signal) => { const { voucher: saved } = await api(`${apiBase}/vouchers/${voucher._id}`, { signal }); if (signal.aborted) return; printRequested.current = true; setSelected(saved); }); }
   function exportHistory(format) { return run(async (signal) => { const params = new URLSearchParams({ ...query, format }); const blob = await voucherFile(`${apiBase}/vouchers/export?${params}`, signal); if (!signal.aborted) downloadVoucherFile(blob, `journey-voucher-history.${format}`); }); }
-  function actions(voucher) { return <div className="billing-row-actions"><button type="button" disabled={busy || Boolean(editor)} onClick={() => open(voucher)}>View</button>{voucher.canEdit !== false && <button type="button" disabled={busy || Boolean(editor)} onClick={() => open(voucher, true)}>Edit</button>}<button type="button" disabled={busy || Boolean(editor)} onClick={() => printVoucher(voucher)}>Print</button><button type="button" disabled={busy || Boolean(editor)} onClick={() => file(voucher)}>Download PDF</button>{voucher.canEdit !== false && <button type="button" className="billing-danger" disabled={busy || Boolean(editor)} onClick={() => remove(voucher)}>Delete</button>}</div>; }
+  function actions(voucher) {
+    const shareDisabled = busy || Boolean(editor);
+    return <div className="billing-row-actions"><button type="button" disabled={shareDisabled} onClick={() => open(voucher)}>View</button>{voucher.canEdit !== false && <button type="button" disabled={shareDisabled} onClick={() => open(voucher, true)}>Edit</button>}<button type="button" disabled={shareDisabled} onClick={() => printVoucher(voucher)}>Print</button><button type="button" disabled={shareDisabled} onClick={() => file(voucher)}>Download PDF</button><button type="button" disabled={shareDisabled} onClick={() => word(voucher)}>Download Word</button><a href={whatsappShareUrl(voucherWhatsAppMessage(voucher))} target="_blank" rel="noopener noreferrer" aria-label={`Share voucher ${voucher.invoiceNumber} on WhatsApp`} aria-disabled={shareDisabled} tabIndex={shareDisabled ? -1 : undefined} onClick={(event) => { if (shareDisabled) event.preventDefault(); }}>WhatsApp</a>{voucher.canEdit !== false && <button type="button" className="billing-danger" disabled={shareDisabled} onClick={() => remove(voucher)}>Delete</button>}</div>;
+  }
   const hotelChoices = [...new Map([...(options?.usedHotels || []), ...(options?.hotels || [])].map((item) => [item._id, item])).values()];
   const gstChoices = [...new Map([...(options?.usedGst || []), ...(options?.gstRates || []).filter((item) => item.gstNumber)].map((item) => [item._id, item])).values()];
   const officeChoices = [...new Map([...(options?.usedOffices || []), ...(options?.officeAddresses || [])].map((item) => [item._id, item])).values()];
