@@ -95,7 +95,13 @@ test("tour program validation and PDF pagination", async () => {
     try { return [inflateSync(Buffer.from(match[1], "latin1")).toString("latin1")]; }
     catch (error) { if (error.code === "Z_DATA_ERROR") return []; throw error; }
   });
-  assert.ok(contentStreams.some((content) => /0 82 595\.28 113\.385\d+ re/.test(content)), "the header image clips edge-to-edge across A4 at its configured height");
+  assert.ok(contentStreams.some((content) => /0 0 595\.28 113\.385\d+ re/.test(content)), "an unbranded PDF starts its edge-to-edge header image at the top of A4");
+  const brandedPdf = await tourProgramPdf({ ...valid.fields, showCompanyHeader: true, pdfHeaderImage: watermarkImage, pdfHeaderImageHeightMm: 40 });
+  const brandedStreams = [...brandedPdf.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].flatMap((match) => {
+    try { return [inflateSync(Buffer.from(match[1], "latin1")).toString("latin1")]; }
+    catch (error) { if (error.code === "Z_DATA_ERROR") return []; throw error; }
+  });
+  assert.ok(brandedStreams.some((content) => /0 82 595\.28 113\.385\d+ re/.test(content)), "the branded PDF retains space for its company header");
   assert.ok((pdf.toString("latin1").match(/\/Type \/Page\b/g) || []).length >= 2, "long day-by-day itineraries split across pages");
   const optionalSections = { sections: [{ title: "Optional package terms", items: [{ html: "An optional saved package term." }] }] };
   const withoutOptional = await tourProgramPdf({ ...valid.fields, showQuotationTable: false, showHotelDetails: false, showPackageTerms: false, packageTerms: optionalSections });
@@ -223,6 +229,14 @@ test("tour programs use isolated storage, existing panel auth, staff grants, his
     assert.equal(pdf.status, 200);
     const pdfBytes = Buffer.from(await pdf.arrayBuffer()), pdfText = pdfBytes.toString("latin1");
     assert.match(pdfText, /^%PDF-/); assert.ok((pdfText.match(/\/Type \/Page\b/g) || []).length >= 1, "the saved program with optional sections disabled still generates an A4 PDF");
+    const word = await request(`/admin/programs/${program._id}/word`, { sessionCookie: ownerCookie });
+    assert.equal(word.status, 200);
+    assert.match(word.headers.get("content-type"), /^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document/);
+    assert.match(word.headers.get("content-disposition"), /^attachment;.*\.docx"$/);
+    const wordBytes = Buffer.from(await word.arrayBuffer()), wordPackage = wordBytes.toString("latin1");
+    assert.equal(wordBytes.subarray(0, 2).toString(), "PK", "the Word export is an OOXML package");
+    assert.match(wordPackage, /word\/document\.xml/);
+    assert.ok((wordPackage.match(/word\/media\/image\d+\.png/g) || []).length >= 1, "the Word document embeds the program page as an image");
     const deletedItinerary = await request(`/admin/itineraries/${itinerary._id}`, { method: "DELETE", body: { version: itinerary.version }, sessionCookie: ownerCookie });
     assert.equal(deletedItinerary.status, 204);
     assert.equal((await db.collection("tour_programs").findOne({ _id: new ObjectId(program._id) })).days[0].itinerary.message, "Customized copy for the Jaipur group.", "removing a reusable template keeps saved program-day copies intact");

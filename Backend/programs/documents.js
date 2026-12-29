@@ -195,15 +195,15 @@ function addWatermark(doc, image, opacity) {
   doc.y = y;
 }
 
-function addHeaderImage(doc, image, heightMm) {
-  if (!image) return 82;
+function addHeaderImage(doc, image, heightMm, top) {
+  if (!image) return top;
   const source = doc.openImage(image);
   const height = Math.min(120, Math.max(10, Number(heightMm) || 35)) * 72 / 25.4;
   const scale = Math.max(pageWidth / source.width, height / source.height);
   const width = source.width * scale, imageHeight = source.height * scale;
-  doc.save().rect(0, 82, pageWidth, height).clip()
-    .image(image, (pageWidth - width) / 2, 82 + (height - imageHeight) / 2, { width, height: imageHeight }).restore();
-  return 82 + height + 12;
+  doc.save().rect(0, top, pageWidth, height).clip()
+    .image(image, (pageWidth - width) / 2, top + (height - imageHeight) / 2, { width, height: imageHeight }).restore();
+  return top + height + 12;
 }
 
 function applyPageBranding(doc, company, logo, includeCompanyHeader, watermark, watermarkOpacity) {
@@ -241,7 +241,7 @@ export function tourProgramPdf(program) {
     try {
       const logo = imageBuffer(company.logoBytes), watermark = imageBuffer(program.watermarkImage), headerImage = imageBuffer(program.pdfHeaderImage);
       const watermarkOpacity = Math.max(5, Math.min(45, Number(program.watermarkOpacity) || 20)) / 100;
-      const titleY = addHeaderImage(doc, headerImage, program.pdfHeaderImageHeightMm);
+      const titleY = addHeaderImage(doc, headerImage, program.pdfHeaderImageHeightMm, includeCompanyHeader ? 82 : 0);
       doc.font("Program-Bold").fontSize(25).fillColor(ink).text(program.programName, left, titleY, { width: contentWidth, align: "center" });
       doc.moveDown(0.2).font("Program").fontSize(12).fillColor(muted).text(program.tourName, { width: contentWidth, align: "center" });
       doc.moveDown(0.9);

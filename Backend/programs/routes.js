@@ -13,6 +13,7 @@ import { fullProgramPermissions } from "../../shared/programs.js";
 import { validateProgram } from "./validation.js";
 import { defaultPackageTerms, normalizePackageTerms } from "./terms.js";
 import { tourProgramPdf } from "./documents.js";
+import { tourProgramWord } from "./word.js";
 
 const validId = (value) => typeof value === "string" && /^[a-f\d]{24}$/i.test(value) ? new ObjectId(value) : null;
 const validKey = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
@@ -139,6 +140,12 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
   }).send(pdf);
+  const sendWord = (res, word, record) => res.set({
+    "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "Content-Disposition": `attachment; filename="${record.programId}.docx"`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  }).send(word);
 
   async function list(req, res) {
     const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
@@ -333,6 +340,11 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     if (!record) return res.status(404).json({ message: "Tour program not found." });
     sendPdf(res, await tourProgramPdf(record), record, req.query.download === "true");
   }
+  async function word(req, res) {
+    const id = validId(req.params.id), record = id && await programs.findOne({ _id: id }, { projection: { requestHash: 0 } });
+    if (!record) return res.status(404).json({ message: "Tour program not found." });
+    sendWord(res, await tourProgramWord(record), record);
+  }
   const registerRoutes = (target, guard) => {
     target.get("/programs", ...guard("view"), list);
     target.get("/itineraries", ...guard("view"), listItineraries);
@@ -346,6 +358,7 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     target.patch("/programs/:id", ...guard("edit"), pdfLimit, update);
     target.delete("/programs/:id", ...guard("delete"), remove);
     target.get("/programs/:id/pdf", ...guard("export"), pdfLimit, pdf);
+    target.get("/programs/:id/word", ...guard("export"), pdfLimit, word);
   };
   registerRoutes(router, managementGuard);
   management.use(router);
