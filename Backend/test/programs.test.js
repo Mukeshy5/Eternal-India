@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { inflateSync } from "node:zlib";
 import { ObjectId } from "mongodb";
 import sharp from "sharp";
 import { readConfig } from "../config/env.js";
@@ -56,13 +57,13 @@ test("tour program validation and PDF pagination", async () => {
   assert.deepEqual(savedWithTemplate.errors, {}, "a selected reusable message counts as day itinerary content");
   assert.ok(validateProgram({ ...programInput(), days: [{ ...day(1), itinerary: { itineraryId: "invalid", from: "Delhi", to: "Agra", message: "Visit the Taj Mahal." } }, day(2)] }).errors.days, "saved itinerary references must be valid identifiers");
   assert.ok(validateProgram({ ...programInput(), days: [{ ...day(1), date: "2027-02-30" }, day(2)] }).errors.days, "invalid day dates are rejected");
-  const pdfOptions = validateProgram({ ...programInput(), showCompanyHeader: false, showQuotationTable: false, showHotelDetails: false, showPackageTerms: false, watermarkImage: "data:image/png;base64,aGVsbG8=", pdfHeaderImage: "data:image/png;base64,aGVsbG8=", pdfHeaderImageWidthMm: 176, pdfHeaderImageHeightMm: 120, watermarkOpacity: 45 });
+  const pdfOptions = validateProgram({ ...programInput(), showCompanyHeader: false, showQuotationTable: false, showHotelDetails: false, showPackageTerms: false, watermarkImage: "data:image/png;base64,aGVsbG8=", pdfHeaderImage: "data:image/png;base64,aGVsbG8=", pdfHeaderImageHeightMm: 120, watermarkOpacity: 45 });
   assert.deepEqual(pdfOptions.errors, {});
   assert.equal(pdfOptions.fields.showCompanyHeader, false);
   assert.equal(pdfOptions.fields.showQuotationTable, false);
   assert.equal(pdfOptions.fields.showHotelDetails, false);
   assert.equal(pdfOptions.fields.showPackageTerms, false);
-  assert.equal(pdfOptions.fields.pdfHeaderImageWidthMm, 176);
+  assert.equal(pdfOptions.fields.pdfHeaderImageWidthMm, undefined);
   assert.equal(pdfOptions.fields.pdfHeaderImageHeightMm, 120);
   for (const patch of [
     { showCompanyHeader: "yes" },
@@ -72,7 +73,6 @@ test("tour program validation and PDF pagination", async () => {
     { watermarkOpacity: 50 },
     { watermarkImage: "https://example.com/image.png" },
     { pdfHeaderImage: "https://example.com/image.png" },
-    { pdfHeaderImageWidthMm: 177 },
     { pdfHeaderImageHeightMm: 121 },
   ]) assert.ok(Object.keys(validateProgram({ ...programInput(), ...patch }).errors).length, JSON.stringify(patch));
   for (const patch of [
@@ -88,8 +88,14 @@ test("tour program validation and PDF pagination", async () => {
   const longText = "A complete day plan includes local guide support, destination transfers, timed visits and practical guest assistance. ".repeat(26);
   const manyDays = Array.from({ length: 12 }, (_, index) => ({ ...day(index + 1), destination: "वाराणसी", activities: longText, notes: longText }));
   const watermarkImage = await sharp({ create: { width: 24, height: 24, channels: 4, background: { r: 32, g: 96, b: 72, alpha: 0.6 } } }).png({ palette: true, quality: 80, effort: 8 }).toBuffer();
-  const pdf = await tourProgramPdf({ ...valid.fields, days: manyDays, duration: { days: 12, nights: 11 }, programId: "TI-2027-00001", company: { name: "Eternal India", address: "New Delhi", phone: "+91 9000000000", website: "www.eternal-india.com" }, showCompanyHeader: false, watermarkImage, pdfHeaderImage: watermarkImage, pdfHeaderImageWidthMm: 150, pdfHeaderImageHeightMm: 40, watermarkOpacity: 25 });
-  assert.match(pdf.toString("latin1"), /^%PDF-/);
+  const pdf = await tourProgramPdf({ ...valid.fields, days: manyDays, duration: { days: 12, nights: 11 }, programId: "TI-2027-00001", company: { name: "Eternal India", address: "New Delhi", phone: "+91 9000000000", website: "www.eternal-india.com" }, showCompanyHeader: false, watermarkImage, pdfHeaderImage: watermarkImage, pdfHeaderImageHeightMm: 40, watermarkOpacity: 25 });
+  const pdfText = pdf.toString("latin1");
+  assert.match(pdfText, /^%PDF-/);
+  const contentStreams = [...pdfText.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].flatMap((match) => {
+    try { return [inflateSync(Buffer.from(match[1], "latin1")).toString("latin1")]; }
+    catch (error) { if (error.code === "Z_DATA_ERROR") return []; throw error; }
+  });
+  assert.ok(contentStreams.some((content) => /0 82 595\.28 113\.385\d+ re/.test(content)), "the header image clips edge-to-edge across A4 at its configured height");
   assert.ok((pdf.toString("latin1").match(/\/Type \/Page\b/g) || []).length >= 2, "long day-by-day itineraries split across pages");
   const optionalSections = { sections: [{ title: "Optional package terms", items: [{ html: "An optional saved package term." }] }] };
   const withoutOptional = await tourProgramPdf({ ...valid.fields, showQuotationTable: false, showHotelDetails: false, showPackageTerms: false, packageTerms: optionalSections });
@@ -171,14 +177,14 @@ test("tour programs use isolated storage, existing panel auth, staff grants, his
     const payload = { ...programInput(), days: [
       { ...day(1), date: "2027-02-15", itineraryFrom: "Delhi", itineraryTo: "Agra", itinerary: { itineraryId: itinerary._id, from: itinerary.from, to: itinerary.to, message: itinerary.message, additionalDetails: "Overnight stay in Agra." } },
       { ...day(2), date: "2027-02-16" },
-    ], showCompanyHeader: false, showQuotationTable: false, showHotelDetails: false, showPackageTerms: false, pdfHeaderImage: `data:image/png;base64,${watermark.toString("base64")}`, pdfHeaderImageWidthMm: 145, pdfHeaderImageHeightMm: 36, watermarkImage: `data:image/png;base64,${watermark.toString("base64")}`, watermarkOpacity: 35 };
+    ], showCompanyHeader: false, showQuotationTable: false, showHotelDetails: false, showPackageTerms: false, pdfHeaderImage: `data:image/png;base64,${watermark.toString("base64")}`, pdfHeaderImageHeightMm: 36, watermarkImage: `data:image/png;base64,${watermark.toString("base64")}`, watermarkOpacity: 35 };
     const created = await request("/admin/programs", { method: "POST", body: payload, sessionCookie: ownerCookie });
     assert.equal(created.status, 201, await created.clone().text());
     program = (await created.json()).program;
     assert.match(program.programId, /^TI-\d{4}-\d{5}$/);
     assert.equal(program.company.logoBytes, undefined); assert.equal(program.quotations[0].costPerPersonPaise, 1_250_050);
     assert.equal(program.showCompanyHeader, false); assert.equal(program.showQuotationTable, false); assert.equal(program.showHotelDetails, false); assert.equal(program.showPackageTerms, false);
-    assert.equal(program.pdfHeaderImageWidthMm, 145); assert.equal(program.pdfHeaderImageHeightMm, 36);
+    assert.equal(program.pdfHeaderImageWidthMm, undefined); assert.equal(program.pdfHeaderImageHeightMm, 36);
     assert.match(program.pdfHeaderImage, /^data:image\/png;base64,/); assert.equal(program.watermarkOpacity, 35); assert.match(program.watermarkImage, /^data:image\/png;base64,/);
     assert.equal(program.days[0].date, "2027-02-15"); assert.equal(program.days[0].itinerary.message, itinerary.message);
     assert.equal(program.packageTerms.version, 2); assert.equal(program.packageTerms.sections[0].title, "WHAT IS INCLUDED", "new programs snapshot the currently saved package terms");

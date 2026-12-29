@@ -51,8 +51,6 @@ export function validateProgram(body) {
   if (typeof pdfHeaderImage !== "string") errors.pdfHeaderImage = "Choose a valid PDF header image.";
   else if (pdfHeaderImage.length > 2_100_000) errors.pdfHeaderImage = "The PDF header image is too large.";
   else if (pdfHeaderImage && !imageDataUrl.test(pdfHeaderImage)) errors.pdfHeaderImage = "Use a PNG, JPEG or WebP image for the PDF header.";
-  const pdfHeaderImageWidthMm = input.pdfHeaderImageWidthMm === undefined ? programPdfDefaults.pdfHeaderImageWidthMm : asInteger(input.pdfHeaderImageWidthMm, 40, 176);
-  if (pdfHeaderImageWidthMm === null) errors.pdfHeaderImageWidthMm = "Set the PDF header image width between 40 mm and 176 mm.";
   const pdfHeaderImageHeightMm = input.pdfHeaderImageHeightMm === undefined ? programPdfDefaults.pdfHeaderImageHeightMm : asInteger(input.pdfHeaderImageHeightMm, 10, 120);
   if (pdfHeaderImageHeightMm === null) errors.pdfHeaderImageHeightMm = "Set the PDF header image height between 10 mm and 120 mm.";
   const destinations = strings(input.destinations, 30, 100);
@@ -117,7 +115,7 @@ export function validateProgram(body) {
   const additionalNotes = clean(input.additionalNotes, 12000);
   if (input.additionalNotes !== undefined && typeof input.additionalNotes !== "string") errors.additionalNotes = "Enter additional notes as text.";
   return {
-    fields: { programName, tourName, startDate: input.startDate || "", duration: { days: days ?? 1, nights: nights ?? 0 }, destinations, travellers: travellers ?? 1, days: itineraryDays, quotations, hotels, additionalNotes, showCompanyHeader: typeof showCompanyHeader === "boolean" ? showCompanyHeader : true, showQuotationTable: typeof showQuotationTable === "boolean" ? showQuotationTable : true, showHotelDetails: typeof showHotelDetails === "boolean" ? showHotelDetails : true, showPackageTerms: typeof showPackageTerms === "boolean" ? showPackageTerms : true, watermarkImage: typeof watermarkImage === "string" ? watermarkImage : "", watermarkOpacity: watermarkOpacity ?? 20, pdfHeaderImage: typeof pdfHeaderImage === "string" ? pdfHeaderImage : "", pdfHeaderImageWidthMm: pdfHeaderImageWidthMm ?? programPdfDefaults.pdfHeaderImageWidthMm, pdfHeaderImageHeightMm: pdfHeaderImageHeightMm ?? programPdfDefaults.pdfHeaderImageHeightMm, status },
+    fields: { programName, tourName, startDate: input.startDate || "", duration: { days: days ?? 1, nights: nights ?? 0 }, destinations, travellers: travellers ?? 1, days: itineraryDays, quotations, hotels, additionalNotes, showCompanyHeader: typeof showCompanyHeader === "boolean" ? showCompanyHeader : true, showQuotationTable: typeof showQuotationTable === "boolean" ? showQuotationTable : true, showHotelDetails: typeof showHotelDetails === "boolean" ? showHotelDetails : true, showPackageTerms: typeof showPackageTerms === "boolean" ? showPackageTerms : true, watermarkImage: typeof watermarkImage === "string" ? watermarkImage : "", watermarkOpacity: watermarkOpacity ?? 20, pdfHeaderImage: typeof pdfHeaderImage === "string" ? pdfHeaderImage : "", pdfHeaderImageHeightMm: pdfHeaderImageHeightMm ?? programPdfDefaults.pdfHeaderImageHeightMm, status },
     errors,
   };
 }

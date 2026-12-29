@@ -12,6 +12,5 @@ export const programPdfDefaults = Object.freeze({
   showQuotationTable: true,
   showHotelDetails: true,
   showPackageTerms: true,
-  pdfHeaderImageWidthMm: 170,
   pdfHeaderImageHeightMm: 35,
 });

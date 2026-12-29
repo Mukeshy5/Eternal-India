@@ -71,6 +71,8 @@
 .program-watermark-opacity small span { color: #315d48; font-weight: 700; }
 .program-watermark-preview { display: flex; align-items: center; gap: 12px; }
 .program-watermark-preview img { width: 120px; height: 90px; padding: 6px; border: 1px solid #e0e8e2; border-radius: 8px; background: #f9fbf9; object-fit: contain; }
+.program-header-preview { align-items: flex-start; flex-direction: column; width: 100%; }
+.program-header-preview img { width: 100%; max-width: 595px; padding: 0; object-fit: cover; }
 .program-company-details dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
 .program-company-details dl > div { padding: 10px 12px; border: 1px solid #e8eee8; border-radius: 9px; background: #fbfcfb; }
 .program-company-details dt { margin-bottom: 4px; color: #74837b; font-size: 10px; }

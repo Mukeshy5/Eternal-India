@@ -114,7 +114,7 @@ Both panels support email password recovery. Configure `SMTP_HOST`, `SMTP_PORT`,
 
 **Billing / Invoice** is available under Operations in both panels, with manually entered invoice numbers, client/person/rate billing, server-calculated totals, search/date filters, audit details, shared live updates, and A4 PDF preview/download/print containing the original payment QR and complete bank details. See [Invoice workflow, API and verification](docs/INVOICES.md).
 
-**Program Management** in Admin, Technical and Staff panels supports saved tour itineraries and A4 PDFs. Upload a header image and adjust its maximum width and height; choose whether the quotation table, hotel details and package terms appear in each PDF. These sections remain enabled by default for existing programs.
+**Program Management** in Admin, Technical and Staff panels supports saved tour itineraries and A4 PDFs. Upload a header image that fills the A4 page width and adjust its height; choose whether the quotation table, hotel details and package terms appear in each PDF. These sections remain enabled by default for existing programs.
 
 ## Permanent deletion and database maintenance
 

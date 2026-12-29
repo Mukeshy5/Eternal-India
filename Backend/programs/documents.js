@@ -195,14 +195,14 @@ function addWatermark(doc, image, opacity) {
   doc.y = y;
 }
 
-function addHeaderImage(doc, image, widthMm, heightMm) {
+function addHeaderImage(doc, image, heightMm) {
   if (!image) return 82;
   const source = doc.openImage(image);
-  const maxWidth = Math.min(176, Math.max(40, Number(widthMm) || 170)) * 72 / 25.4;
-  const maxHeight = Math.min(120, Math.max(10, Number(heightMm) || 35)) * 72 / 25.4;
-  const scale = Math.min(maxWidth / source.width, maxHeight / source.height);
-  const width = source.width * scale, height = source.height * scale;
-  doc.image(image, left + (contentWidth - width) / 2, 82, { width, height });
+  const height = Math.min(120, Math.max(10, Number(heightMm) || 35)) * 72 / 25.4;
+  const scale = Math.max(pageWidth / source.width, height / source.height);
+  const width = source.width * scale, imageHeight = source.height * scale;
+  doc.save().rect(0, 82, pageWidth, height).clip()
+    .image(image, (pageWidth - width) / 2, 82 + (height - imageHeight) / 2, { width, height: imageHeight }).restore();
   return 82 + height + 12;
 }
 
@@ -241,7 +241,7 @@ export function tourProgramPdf(program) {
     try {
       const logo = imageBuffer(company.logoBytes), watermark = imageBuffer(program.watermarkImage), headerImage = imageBuffer(program.pdfHeaderImage);
       const watermarkOpacity = Math.max(5, Math.min(45, Number(program.watermarkOpacity) || 20)) / 100;
-      const titleY = addHeaderImage(doc, headerImage, program.pdfHeaderImageWidthMm, program.pdfHeaderImageHeightMm);
+      const titleY = addHeaderImage(doc, headerImage, program.pdfHeaderImageHeightMm);
       doc.font("Program-Bold").fontSize(25).fillColor(ink).text(program.programName, left, titleY, { width: contentWidth, align: "center" });
       doc.moveDown(0.2).font("Program").fontSize(12).fillColor(muted).text(program.tourName, { width: contentWidth, align: "center" });
       doc.moveDown(0.9);
