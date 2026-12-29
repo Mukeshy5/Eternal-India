@@ -32,6 +32,11 @@ const publicRecord = (record, includeImages = false) => {
   const headerImage = includeImages ? binaryBuffer(pdfHeaderImage) : null;
   return { ...rest, ...(includeImages ? { watermarkImage: watermark ? `data:image/png;base64,${watermark.toString("base64")}` : "", pdfHeaderImage: headerImage ? `data:image/png;base64,${headerImage.toString("base64")}` : "" } : {}), company: publicCompany };
 };
+const reuseProgramImage = (dataUrl, storedImage) => {
+  const stored = binaryBuffer(storedImage);
+  return dataUrl && stored && dataUrl === `data:image/png;base64,${stored.toString("base64")}` ? stored : null;
+};
+const listProjection = { _id: 1, programId: 1, programName: 1, tourName: 1, duration: 1, travellers: 1, status: 1, updatedAt: 1, version: 1 };
 const projection = { ...excluded, watermarkImage: 0, pdfHeaderImage: 0 };
 const detailProjection = { ...excluded };
 const searchPattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -82,10 +87,16 @@ async function normalizeProgramImage(dataUrl, label) {
 
 export function registerProgramRoutes({ app, management, db, requireAdmin, config, dataControl }) {
   const programs = db.collection(programCollection), settings = db.collection(programSettingsCollection), itineraries = db.collection(itineraryCollection), router = Router();
+  let companyLogoPromise;
   const pdfLimit = rateLimit({ windowMs: 60000, limit: 30, keyGenerator: (req) => req.staffAccount?._id?.toString() || req.admin?._id?.toString() || "tour-program-unknown-account", standardHeaders: "draft-8", legacyHeaders: false, message: { message: "Too many itinerary PDF requests. Please wait a minute and try again." } });
-  const companyLogo = async () => {
-    const path = fileURLToPath(new URL("../../frontend/public/logo.webp", import.meta.url));
-    return sharp(await readFile(path)).resize({ width: 500, withoutEnlargement: true }).png().toBuffer();
+  const companyLogo = () => {
+    if (!companyLogoPromise) {
+      const path = fileURLToPath(new URL("../../frontend/public/logo.webp", import.meta.url));
+      companyLogoPromise = readFile(path)
+        .then((bytes) => sharp(bytes).resize({ width: 500, withoutEnlargement: true }).png().toBuffer())
+        .catch((error) => { companyLogoPromise = null; throw error; });
+    }
+    return companyLogoPromise;
   };
   const companyDetails = async () => {
     const saved = await db.collection("employment_letter_settings").findOne({ _id: "company" }, { projection: { company: 1 } });
@@ -135,7 +146,7 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     const page = Math.max(1, Math.min(100000, Number.parseInt(req.query.page, 10) || 1)), limit = 20;
     const filter = { ...(status ? { status } : {}), ...(search ? { $or: ["programId", "programName", "tourName", "destinations"].map((key) => ({ [key]: { $regex: searchPattern(search), $options: "i" } })) } : {}) };
     const [records, total, company, activeTerms] = await Promise.all([
-      programs.find(filter, { projection }).sort({ updatedAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+      programs.find(filter, { projection: listProjection }).sort({ updatedAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
       programs.countDocuments(filter), companyDetails(), packageTerms(),
     ]);
     res.set("Cache-Control", "private, no-store").json({ programs: records.map(publicRecord), total, page, pages: Math.max(1, Math.ceil(total / limit)), company: publicRecord({ company }).company, packageTerms: { version: activeTerms.version, sections: activeTerms.sections, updatedAt: activeTerms.updatedAt, updatedBy: activeTerms.updatedBy }, permissions: permissionsFor(req) });
@@ -239,7 +250,13 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     const { fields: validatedFields, errors } = validateProgram(req.body);
     if (Object.keys(errors).length) return res.status(400).json({ message: "Please check the highlighted tour program details.", errors });
     let fields;
-    try { fields = { ...validatedFields, watermarkImage: await normalizeProgramImage(validatedFields.watermarkImage, "watermark"), pdfHeaderImage: await normalizeProgramImage(validatedFields.pdfHeaderImage, "PDF header") }; }
+    try {
+      const [watermarkImage, pdfHeaderImage] = await Promise.all([
+        normalizeProgramImage(validatedFields.watermarkImage, "watermark"),
+        normalizeProgramImage(validatedFields.pdfHeaderImage, "PDF header"),
+      ]);
+      fields = { ...validatedFields, watermarkImage, pdfHeaderImage };
+    }
     catch (error) { return res.status(400).json({ message: error.message || "The watermark image could not be processed." }); }
     const now = new Date(), actor = actorFor(req), year = now.getFullYear();
     const counter = await db.collection("tour_program_counters").findOneAndUpdate({ _id: String(year) }, { $inc: { sequence: 1 } }, { upsert: true, returnDocument: "after" });
@@ -269,13 +286,19 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
     res.status(201).json({ program: publicRecord(record, true) });
   }
   async function update(req, res) {
-    const id = validId(req.params.id), current = id && await programs.findOne({ _id: id }, { projection });
+    const id = validId(req.params.id), current = id && await programs.findOne({ _id: id }, { projection: detailProjection });
     if (!current) return res.status(404).json({ message: "Tour program not found." });
     if (!Number.isInteger(req.body?.version) || req.body.version !== current.version) return res.status(409).json({ message: "This tour program changed. Refresh it before saving." });
     const { fields: validatedFields, errors } = validateProgram(req.body);
     if (Object.keys(errors).length) return res.status(400).json({ message: "Please check the highlighted tour program details.", errors });
     let fields;
-    try { fields = { ...validatedFields, watermarkImage: await normalizeProgramImage(validatedFields.watermarkImage, "watermark"), pdfHeaderImage: await normalizeProgramImage(validatedFields.pdfHeaderImage, "PDF header") }; }
+    try {
+      const [watermarkImage, pdfHeaderImage] = await Promise.all([
+        reuseProgramImage(validatedFields.watermarkImage, current.watermarkImage) || normalizeProgramImage(validatedFields.watermarkImage, "watermark"),
+        reuseProgramImage(validatedFields.pdfHeaderImage, current.pdfHeaderImage) || normalizeProgramImage(validatedFields.pdfHeaderImage, "PDF header"),
+      ]);
+      fields = { ...validatedFields, watermarkImage, pdfHeaderImage };
+    }
     catch (error) { return res.status(400).json({ message: error.message || "The watermark image could not be processed." }); }
     const now = new Date(), actor = actorFor(req), version = current.version + 1;
     const updated = await programs.findOneAndUpdate(
@@ -284,7 +307,7 @@ export function registerProgramRoutes({ app, management, db, requireAdmin, confi
       { returnDocument: "after", projection },
     );
     if (!updated) return res.status(409).json({ message: "This tour program changed. Refresh it before saving." });
-    res.json({ program: publicRecord({ ...updated, watermarkImage: fields.watermarkImage }, true) });
+    res.json({ program: publicRecord({ ...updated, watermarkImage: fields.watermarkImage, pdfHeaderImage: fields.pdfHeaderImage }, true) });
   }
   async function remove(req, res) {
     const id = validId(req.params.id);

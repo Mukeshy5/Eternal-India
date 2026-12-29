@@ -189,6 +189,7 @@ test("tour programs use isolated storage, existing panel auth, staff grants, his
     assert.ok(stored.pdfHeaderImage, "the normalized PDF header image is stored with the program");
     const programList = await request("/admin/programs", { sessionCookie: ownerCookie });
     const listedProgram = (await programList.json()).programs[0];
+    assert.equal(listedProgram.days, undefined, "program lists return compact summaries instead of full itinerary text");
     assert.equal(listedProgram.watermarkImage, undefined, "large watermark data is omitted from list responses");
     assert.equal(listedProgram.pdfHeaderImage, undefined, "large header image data is omitted from list responses");
     assert.equal((await request("/technical/programs", { sessionCookie: viewerCookie })).status, 200);
@@ -202,10 +203,12 @@ test("tour programs use isolated storage, existing panel auth, staff grants, his
     assert.equal(retry.status, 200); assert.equal((await retry.json()).program._id, program._id);
     assert.equal((await request("/admin/programs", { method: "POST", body: { ...payload, tourName: "Different payload" }, sessionCookie: ownerCookie })).status, 409);
 
-    const updatePayload = { ...payload, days: [{ ...payload.days[0], itinerary: { ...payload.days[0].itinerary, message: "Customized copy for the Jaipur group." } }, payload.days[1]], requestKey: program.requestKey, version: program.version, status: "saved", additionalNotes: "Revised details." };
+    const savedWatermarkImage = program.watermarkImage, savedHeaderImage = program.pdfHeaderImage;
+    const updatePayload = { ...payload, watermarkImage: savedWatermarkImage, pdfHeaderImage: savedHeaderImage, days: [{ ...payload.days[0], itinerary: { ...payload.days[0].itinerary, message: "Customized copy for the Jaipur group." } }, payload.days[1]], requestKey: program.requestKey, version: program.version, status: "saved", additionalNotes: "Revised details." };
     const updated = await request(`/admin/programs/${program._id}`, { method: "PATCH", body: updatePayload, sessionCookie: ownerCookie });
     assert.equal(updated.status, 200, await updated.clone().text()); program = (await updated.json()).program;
     assert.equal(program.version, 2); assert.equal(program.status, "saved"); assert.equal(program.history.length, 2);
+    assert.equal(program.watermarkImage, savedWatermarkImage); assert.equal(program.pdfHeaderImage, savedHeaderImage, "editing returns the already-normalized images for quick subsequent saves");
     assert.equal(program.days[0].itinerary.message, "Customized copy for the Jaipur group.");
     assert.equal((await db.collection("tour_itineraries").findOne({ _id: new ObjectId(itinerary._id) })).message, itinerary.message, "program-day edits do not change the reusable itinerary template");
     assert.equal((await request(`/admin/programs/${program._id}`, { method: "PATCH", body: updatePayload, sessionCookie: ownerCookie })).status, 409);

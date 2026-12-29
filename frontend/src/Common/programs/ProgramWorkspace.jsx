@@ -59,8 +59,10 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
     finally { if (!signal.aborted) setLoading(false); }
   }, [apiBase, query, status, page, onUnauthorized]);
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load, refresh]);
+  const canViewPrograms = data?.permissions?.includes("view") ?? false;
+  const shouldLoadItineraries = Boolean(form || itineraryManagerOpen);
   useEffect(() => {
-    if (!data?.permissions?.includes("view")) return undefined;
+    if (!canViewPrograms || !shouldLoadItineraries) return undefined;
     const controller = new AbortController();
     setItinerariesLoading(true); setItinerariesError("");
     void api(`${apiBase}/itineraries`, { signal: controller.signal })
@@ -68,7 +70,7 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
       .catch((failure) => { if (!controller.signal.aborted) { setItinerariesError(failure.message); if (failure.status === 401) onUnauthorized?.(failure.message); } })
       .finally(() => { if (!controller.signal.aborted) setItinerariesLoading(false); });
     return () => controller.abort();
-  }, [apiBase, data?.permissions, itineraryRefresh, onUnauthorized]);
+  }, [apiBase, canViewPrograms, shouldLoadItineraries, itineraryRefresh, onUnauthorized]);
 
   function startNew() {
     setForm(blank(data?.company || {})); setEditing(null); setRequestKey(crypto.randomUUID()); setDirty(true); setError(""); setNotice("");
@@ -241,17 +243,15 @@ export default function ProgramWorkspace({ apiBase, onUnauthorized }) {
         const record = result.program;
         setForm(blank(record.company || data?.company || {})); setEditing(null); setRequestKey(crypto.randomUUID()); setDirty(false); setNotice(nextStatus === "saved" ? "Tour program saved. A fresh form is ready for the next program." : "Draft saved. A fresh form is ready for the next program."); setRefresh((value) => value + 1);
         if (previewWindow) {
-          try {
-            const blob = await programFile(`${apiBase}/programs/${record._id}/pdf`, controller.signal);
-            if (!controller.signal.aborted) {
-              const url = URL.createObjectURL(blob);
-              previewWindow.location.replace(url);
-              window.setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
-            } else previewWindow.close();
-          } catch (failure) {
+          void programFile(`${apiBase}/programs/${record._id}/pdf`, controller.signal).then((blob) => {
+            if (controller.signal.aborted || previewWindow.closed) { previewWindow.close(); return; }
+            const url = URL.createObjectURL(blob);
+            previewWindow.location.replace(url);
+            window.setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+          }).catch((failure) => {
             previewWindow.close();
             if (!controller.signal.aborted) setError(`The program was saved, but its preview could not be opened. ${failure.message}`);
-          }
+          });
         } else if (permissions.has("export")) {
           setNotice((current) => `${current} Allow pop-ups to open the PDF preview automatically.`);
         }
